@@ -1,0 +1,233 @@
+/* SlopScope Explorer product styles: the tokens and every component drawn in docs/design/library.html.
+   The reference, every mockup and (once built) the app use this file, so a value changes in one place.
+   Token prefixes are read by shoot.cjs:  --t-* font sizes · --s<n> spacing · --h-* heights · --r-* radii · --m-* motion */
+
+/* ---------- Foundations ---------- */
+:root{
+  color-scheme:dark;
+  /* colour roles: one meaning each (see language.md, Foundations) */
+  --bg:#1b1c1f;      /* the page */
+  --pane:#18191c;    /* header and side rails */
+  --panel:#222327;   /* the latent being read; menus; cards */
+  --raised:#2b2c31;  /* hover, the current row, pressed neutral controls */
+  --line:#323338;    /* dividers */
+  --edge:#6c6d72;    /* control borders, 3:1 on --bg */
+  --field:#18191c;   /* inside text fields */
+  --ink:#d5d5d1;     /* interface and evidence text */
+  --dim:#9a9b98;     /* secondary text; a dropped latent's name */
+  --faint:#3e3f44;   /* empty layer cells, idle tracks. Never text. */
+  --accent:#d5d5d1;  /* the action to take: the one primary button, focus */
+  --on-accent:#1b1c1f;
+  --act:#6f9fd3;     /* activation strength: bars and layer cells. Nothing else. */
+  --keep:#73b48e;    /* the Keep decision. Always with a word or a check. */
+  --on-keep:#1b1c1f;
+  --mark:#d9b45a;    /* a search match inside a sentence */
+  --problem:#e07a72; /* something actually wrong */
+  --problem-bg:#3a2424;
+
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  /* type */
+  --t-tag:12px;    /* layer numbers in the strip, key caps */
+  --t-small:13px;  /* facts, metadata under a sentence, band headings */
+  --t-ui:14px;     /* interface text, buttons, list names */
+  --t-read:15px;   /* evidence sentences */
+  --t-head:16px;   /* a latent's name, the app title */
+  --t-title:20px;  /* page titles */
+  --t-big:28px;    /* overview tiles */
+
+  /* space: one 4 px scale, plus a 2 px hairline for cells that touch */
+  --s0:2px; --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+  /* heights */
+  --h-tiny:24px; --h-control:32px; --h-touch:44px; --h-row:56px; --h-bar:56px;
+  /* shape */
+  --r-cell:3px; --r-control:6px; --r-surface:8px; --r-round:999px;
+  /* motion */
+  --m-quick:120ms; --m-swap:160ms; --m-move:240ms; --ease:cubic-bezier(.2,.8,.2,1);
+  --read:72ch;     /* evidence column */
+}
+/* Palette: Graphite (owner, 2026-12-30). Text 11.6:1, secondary 6.1:1, control borders 3.3:1 on --bg. */
+@media (prefers-reduced-motion:reduce){:root{--m-quick:0ms;--m-swap:0ms;--m-move:0ms}.pulse i{animation:none!important}}
+
+/* ---------- Base ---------- */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:var(--t-ui)/1.5 var(--sans)}
+h1,h2,h3,h4,p,dl,dd,ol,ul,figure{margin:0;padding:0}
+ol,ul{list-style:none}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible,.is-focus{outline:2px solid var(--accent);outline-offset:2px}
+.mono,.lid{font-family:var(--mono)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- Controls ---------- */
+.btn{height:var(--h-control);padding:0 var(--s3);border:1px solid var(--edge);border-radius:var(--r-control);background:transparent;
+  font-size:var(--t-ui);display:inline-flex;align-items:center;gap:var(--s2);white-space:nowrap;transition:background var(--m-quick)}
+.btn:hover,.btn.is-hover{background:var(--raised)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.plain{border-color:transparent}
+.btn:disabled{color:var(--dim);border-color:var(--line);background:none;cursor:default}
+.ib{width:var(--h-control);height:var(--h-control);padding:0;border:0;border-radius:var(--r-control);background:transparent;color:var(--dim);
+  display:inline-grid;place-items:center}
+.ib:hover,.ib.is-hover{background:var(--raised);color:var(--ink)}
+/* a key cap: shows the shortcut inside the control it triggers */
+.kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 var(--s1);border:1px solid var(--line);border-radius:var(--r-cell);
+  font:var(--t-tag)/1 var(--mono);color:var(--dim)}
+
+/* Keep and Drop: two toggles that show the latent's state. Neither is filled until it is the decision. */
+.decide{display:inline-flex;gap:var(--s2)}
+.decide .btn{min-width:96px;justify-content:space-between}
+.decide .keep[aria-pressed=true]{background:var(--keep);border-color:var(--keep);color:var(--on-keep);font-weight:600}
+.decide .keep[aria-pressed=true] .kbd{border-color:var(--on-keep);color:var(--on-keep)}
+.decide .drop[aria-pressed=true]{background:var(--raised);border-color:var(--dim);font-weight:600}
+
+.in{height:var(--h-control);padding:0 var(--s2);border:1px solid var(--edge);border-radius:var(--r-control);background:var(--field);
+  font-size:var(--t-ui);min-width:0}
+.in::placeholder{color:var(--dim)}
+.find{display:flex;align-items:center;gap:var(--s2);height:var(--h-control);padding:0 var(--s2);border:1px solid var(--edge);
+  border-radius:var(--r-control);background:var(--field);color:var(--dim)}
+.find input{flex:1;min-width:0;border:0;padding:0;background:transparent;outline:0;color:var(--ink);font-size:var(--t-ui);align-self:stretch}
+.sel{height:var(--h-control);padding:0 var(--s2);border:1px solid var(--edge);border-radius:var(--r-control);background:var(--field);font-size:var(--t-ui)}
+
+/* segmented choice (one of a few), e.g. Undecided / Kept / Dropped / All */
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:var(--r-control);overflow:hidden}
+.seg button{height:30px;padding:0 var(--s3);border:0;background:transparent;font-size:var(--t-ui);color:var(--dim)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button:hover,.seg button.is-hover{background:var(--raised);color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--raised);color:var(--ink);font-weight:600}
+.seg .n{margin-left:var(--s1);color:var(--dim);font-weight:400}
+
+.tog{width:44px;height:var(--h-tiny);border:0;background:transparent;position:relative;padding:0;flex:none}
+.tog::before{content:"";position:absolute;inset:2px 4px;border-radius:var(--r-round);border:1px solid var(--edge);background:var(--raised)}
+.tog::after{content:"";position:absolute;left:8px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--dim);transition:transform var(--m-quick) var(--ease)}
+.tog[aria-pressed=true]::before{background:var(--accent);border-color:var(--accent)}
+.tog[aria-pressed=true]::after{transform:translateX(16px);background:var(--on-accent)}
+
+.menu{display:grid;min-width:220px;padding:var(--s1);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-surface);
+  box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.menu>button,.menu>label{display:flex;align-items:center;gap:var(--s3);height:var(--h-control);padding:0 var(--s3);border:0;border-radius:var(--r-control);background:transparent;text-align:left}
+.menu>button:hover,.menu>button.is-hover,.menu>label:hover{background:var(--raised)}
+.menu>label{justify-content:space-between}
+.menu hr{border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
+
+.toast{display:inline-flex;align-items:center;gap:var(--s3);padding:var(--s1) var(--s1) var(--s1) var(--s4);background:var(--ink);color:var(--bg);
+  border-radius:var(--r-surface);font-size:var(--t-ui)}
+.toast .btn{color:var(--bg);border-color:transparent}
+.toast .btn:hover{background:rgb(0 0 0 / .1)}
+
+/* ---------- Header ---------- */
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:var(--s5);height:var(--h-bar);padding:0 var(--s5);background:var(--pane);border-bottom:1px solid var(--line)}
+.top h1{font-size:var(--t-head);font-weight:600;white-space:nowrap}
+.top nav{display:flex;gap:var(--s1)}
+.top nav a{display:inline-flex;align-items:center;height:var(--h-control);padding:0 var(--s3);border-radius:var(--r-control);text-decoration:none;color:var(--dim)}
+.top nav a:hover{color:var(--ink)}
+.top nav a[aria-current]{color:var(--ink);background:var(--raised)}
+.top .end{margin-left:auto;display:flex;align-items:center;gap:var(--s2)}
+
+/* ---------- Status and problems ---------- */
+.status{display:inline-flex;align-items:center;gap:var(--s2);color:var(--dim);font-size:var(--t-small);white-space:nowrap}
+.status .ok{width:8px;height:8px;border-radius:50%;background:var(--keep)}
+.dots{display:inline-flex;gap:var(--s0)}.dots i{width:4px;height:4px;border-radius:50%;background:currentColor}
+.pulse i{animation:pulse 1.4s infinite var(--ease)}.pulse i:nth-child(2){animation-delay:.2s}.pulse i:nth-child(3){animation-delay:.4s}
+@keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+.problem-line{display:flex;align-items:center;gap:var(--s3);min-height:40px;padding:var(--s2) var(--s5);background:var(--problem-bg);
+  border-bottom:1px solid var(--problem);color:var(--ink)}
+.problem-line::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--problem);flex:none}
+.problem-line .btn{margin-left:auto}
+
+/* progress: how much of the list is decided */
+.progress{display:grid;gap:var(--s1);font-size:var(--t-small);color:var(--dim)}
+.progress b{color:var(--ink);font-weight:600}
+.progress .track{height:4px;border-radius:2px;background:var(--faint);overflow:hidden;display:flex}
+.progress .track i{display:block;height:100%}
+.progress .track .k{background:var(--keep)}
+.progress .track .d{background:var(--dim)}
+
+/* ---------- Latent list rows ----------
+   One row for every list of latents: decision mark, name, the strongest sentence, one fact on the right. */
+.lrow{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:start;gap:0 var(--s2);width:100%;min-height:var(--h-row);
+  padding:var(--s2) var(--s3);border:0;border-radius:var(--r-control);background:transparent;text-align:left}
+.lrow:hover,.lrow.is-hover{background:var(--raised)}
+.lrow[aria-current=true]{background:var(--raised);box-shadow:inset 2px 0 var(--accent)}
+.lrow .dm{grid-row:1/3;margin-top:var(--s0)}
+.lrow .t{font-family:var(--mono);font-weight:600;font-size:var(--t-small)}
+.lrow .s{grid-column:2/4;color:var(--dim);font-size:var(--t-small);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrow .m{color:var(--dim);font-size:var(--t-small);font-variant-numeric:tabular-nums}
+.lrow.dropped .t{color:var(--dim);text-decoration:line-through}
+/* decision mark: an empty ring, a filled check (kept) or a cross (dropped) */
+.dm{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;border:1.5px solid var(--edge);font-size:10px;line-height:1}
+.dm.kept{background:var(--keep);border-color:var(--keep);color:var(--on-keep)}
+.dm.kept::before{content:"✓";font-weight:700}
+.dm.dropped{border-color:var(--dim);color:var(--dim)}
+.dm.dropped::before{content:"×";font-weight:700}
+/* the owner's own label on a latent */
+.tag{display:inline-block;margin-right:var(--s2);padding:0 var(--s1);border:1px solid var(--edge);border-radius:var(--r-cell);color:var(--ink);font-size:var(--t-tag)}
+.gh{display:flex;align-items:center;gap:var(--s2);margin:var(--s4) 0 var(--s1);padding:0 var(--s3);font-size:var(--t-small);font-weight:600;color:var(--dim)}
+.gh .n{margin-left:auto;font-weight:400}
+.empty{display:grid;justify-items:start;gap:var(--s3);padding:var(--s5) var(--s3);color:var(--dim)}
+
+/* ---------- Layer strip: which layers this family spans ---------- */
+/* one 24 px cell per layer; the 2 px gap is drawn inside each cell, so 37 layers take 888 px. Scrolls in its own box when narrower. */
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:var(--h-tiny);overflow-x:auto;padding:var(--s0) 0}
+.cell{display:grid;place-items:center;width:100%;height:var(--h-tiny);padding:0;border:1px solid transparent;background-clip:padding-box;border-radius:var(--r-cell);background:var(--pane);
+  font:var(--t-tag)/1 var(--mono)}
+/* members are quiet; only the layer shown is in --act */
+button.cell{background:var(--line);color:var(--dim)}
+button.cell:hover{background:var(--raised);color:var(--ink)}
+button.cell[aria-pressed=true]{background:var(--act);color:var(--bg);font-weight:700}
+
+/* a word with a glossary entry: dotted underline; clicking opens the entry (P2) */
+.term{display:inline-block;line-height:var(--h-tiny);text-decoration:underline dotted var(--edge);text-underline-offset:3px;cursor:help}
+/* the label sits above the strip so 37 layers (888 px) fit beside the facts column at 1280 */
+.strip-row{display:grid;gap:var(--s1);min-width:0}
+.strip-label{flex:none;font-size:var(--t-small);color:var(--dim)}
+.strip-row .strip{min-width:0}
+/* Survey / Detail switch with its key */
+.viewsw{display:inline-flex;align-items:center;gap:var(--s2)}
+
+/* ---------- Evidence: bands of example sentences ---------- */
+.band+.band{margin-top:var(--s5)}
+.band>h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s3);margin-bottom:var(--s2);font-size:var(--t-small);font-weight:600}
+.band>h3 span{color:var(--dim);font-weight:400}
+.ex{display:grid;grid-template-columns:48px minmax(0,var(--read));gap:0 var(--s3);padding:var(--s2) 0;border-top:1px solid var(--line)}
+.ex:first-of-type{border-top:0}
+.ex .v{grid-row:1/3;padding-top:var(--s0);font-size:var(--t-small);color:var(--dim);font-variant-numeric:tabular-nums}
+.ex .v i{display:block;height:3px;margin-top:var(--s1);border-radius:2px;background:var(--faint)}
+.ex .v i::before{content:"";display:block;height:100%;width:var(--a,50%);border-radius:2px;background:var(--act)}
+.ex .said{font-size:var(--t-read);line-height:1.5;overflow-wrap:anywhere}
+.ex .said mark{background:var(--mark);color:var(--bg);border-radius:2px}
+.ex .from{display:flex;flex-wrap:wrap;gap:0 var(--s3);font-size:var(--t-small);color:var(--dim)}
+.ex .from .flag{color:var(--ink)}
+.more{margin-top:var(--s2)}
+.btn.plain.more{padding-left:0}
+/* progress as a thin bar along the bottom edge of the toolbar; its numbers are the decision filter's counts */
+.edgebar{display:flex;height:3px;background:var(--line)}
+.edgebar i{display:block;height:100%}.edgebar .k{background:var(--keep)}.edgebar .d{background:var(--dim)}
+body.blur .ex .said{filter:blur(6px)}
+body.blur .ex:hover .said,body.blur .ex:focus-within .said{filter:none}
+
+/* ---------- Facts: estimates and metrics in a compact grid ---------- */
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s1) var(--s4);font-size:var(--t-small)}
+.facts>div{display:flex;justify-content:space-between;gap:var(--s2);padding:var(--s1) 0;border-bottom:1px solid var(--line)}
+.facts dt{color:var(--dim)}
+.facts dd{font-variant-numeric:tabular-nums}
+.side h3{font-size:var(--t-small);font-weight:600;margin:0 0 var(--s2)}
+.side h3 span{color:var(--dim);font-weight:400}
+.side section+section{margin-top:var(--s5)}
+.side .facts{grid-template-columns:1fr}
+
+/* ---------- A latent's header ---------- */
+.lv-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4)}
+.lv-head h2{font:600 var(--t-head)/1.3 var(--mono)}
+.lv-head .sub{color:var(--dim);font-size:var(--t-small)}
+
+/* ---------- Narrow screens ---------- */
+@media (max-width:480px),(pointer:coarse){
+  .btn,.ib,.in,.sel,.find,.seg button,.tog,button.cell{min-height:var(--h-touch)}
+  .seg button,button.cell{min-width:var(--h-touch)}
+  .find input{min-height:var(--h-touch)}
+  .ib{min-width:var(--h-touch)}
+  .top{padding:0 var(--s4);gap:var(--s3)}
+}

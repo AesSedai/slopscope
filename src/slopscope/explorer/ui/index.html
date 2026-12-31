@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>SlopScope Explorer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="slopscope.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <h1>SlopScope Explorer</h1>
+  <nav aria-label="Pages">
+    <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#features" data-tab="features">Features</a>
+  </nav>
+  <div class="end">
+    <span id="save" class="status" role="status"></span>
+    <div class="pop-wrap">
+      <button type="button" class="btn plain" id="view-btn" aria-expanded="false" aria-controls="view-menu">View</button>
+      <div class="menu pop" id="view-menu" hidden>
+        <label>Blur sentences until hover <button type="button" class="tog" id="blur" aria-pressed="false" aria-label="Blur sentences until hover"></button></label>
+      </div>
+    </div>
+    <button type="button" class="ib" id="help-btn" aria-label="Glossary and keyboard shortcuts" aria-expanded="false" aria-controls="help">?</button>
+  </div>
+</header>
+<p id="problem" class="problem-line" role="alert" hidden></p>
+<p id="boot" class="boot" role="status">Loading the run…</p>
+
+<main id="overview" hidden>
+  <dl class="tiles" id="tiles"></dl>
+  <div class="legend" id="legend"></div>
+  <div class="charts" id="charts"></div>
+  <details class="table"><summary>All numbers by layer</summary><div class="scroll" id="table"></div></details>
+</main>
+
+<main id="features" class="features" hidden>
+  <div class="bar-wrap">
+    <div class="toolbar">
+      <select class="sel" id="list" aria-label="List"></select>
+      <div class="seg" id="decision" role="group" aria-label="Show"></div>
+      <div class="find"><span aria-hidden="true">⌕</span>
+        <input type="search" id="q" placeholder="Search sentences and groups" aria-label="Search sentences and groups" autocomplete="off" spellcheck="false">
+        <button type="button" class="ib" id="re" aria-pressed="false" aria-label="Use a regular expression" title="Use a regular expression">.*</button>
+      </div>
+      <div class="pop-wrap">
+        <button type="button" class="btn" id="filters-btn" aria-expanded="false" aria-controls="filters">Filters</button>
+        <div class="filters pop" id="filters" hidden></div>
+      </div>
+      <div class="viewsw"><div class="seg" id="views" role="group" aria-label="View">
+        <button type="button" data-value="survey" aria-pressed="false">Survey</button><button type="button" data-value="detail" aria-pressed="false">Detail</button>
+      </div><span class="kbd" aria-hidden="true">V</span></div>
+    </div>
+    <div class="edgebar" id="edge" role="img"><i class="k"></i><i class="d"></i></div>
+  </div>
+  <div class="app" id="app"></div>
+</main>
+
+<aside id="help" class="help" hidden aria-label="Glossary and keyboard shortcuts">
+  <div class="help-head"><h2>Words and keys</h2><button type="button" class="btn plain" id="help-close">Close</button></div>
+  <div class="help-body">
+    <h3>Keys</h3>
+    <dl class="keys">
+      <div><dt><span class="kbd">A</span></dt><dd>Keep the feature, or undo Keep</dd></div>
+      <div><dt><span class="kbd">X</span></dt><dd>Drop the feature, or undo Drop</dd></div>
+      <div><dt><span class="kbd">U</span></dt><dd>Undo the last decision</dd></div>
+      <div><dt><span class="kbd">J</span> <span class="kbd">K</span></dt><dd>Next and previous feature</dd></div>
+      <div><dt><span class="kbd">V</span></dt><dd>Switch between Survey and Detail</dd></div>
+      <div><dt><span class="kbd">/</span></dt><dd>Search</dd></div>
+      <div><dt><span class="kbd">?</span></dt><dd>Open or close this panel</dd></div>
+      <div><dt><span class="kbd">Esc</span></dt><dd>Close a panel or leave a field</dd></div>
+    </dl>
+    <p class="help-note">Every Keep, Drop and Undo is saved to review.json in the run folder straight away. <code>slopscope build</code> uses the kept features.</p>
+    <h3>Words</h3>
+    <dl class="glossary">
+      <div id="g-feature"><dt>Feature</dt><dd>One direction the sparse autoencoder (SAE) learned in the model. It fires on sentences that share something. Technical name: latent.</dd></div>
+      <div id="g-layer"><dt>Layer</dt><dd>The model layer whose activations the SAE was trained on.</dd></div>
+      <div id="g-also-in-layers"><dt>Also in layers</dt><dd>Other layers where a near-identical feature was found. Click a layer to see that version. Technical name: family.</dd></div>
+      <div id="g-group"><dt>Group</dt><dd>The <code>group</code> field in your input chats, such as a character or topic. A chat with no group is its own group.</dd></div>
+      <div id="g-strength"><dt>Strength</dt><dd>How strongly a sentence activates the feature, scaled so that 1 is a strong match. Technical name: z.</dd></div>
+      <div id="g-unseen-sentences"><dt>Unseen sentences</dt><dd>Sentences from groups held back from training, used as a test. Technical name: held-out probe.</dd></div>
+      <div id="g-strong-matches"><dt>Strong matches</dt><dd>Unseen sentences with a strength of 1 or more.</dd></div>
+      <div id="g-weaker-matches"><dt>Weaker matches</dt><dd>Unseen sentences with a strength from 0.25 to 1. A feature that fires on unrelated things usually shows it here.</dd></div>
+      <div id="g-training-examples"><dt>Training examples</dt><dd>The strongest sentences from the text the SAE was trained on. They show what the feature is about, but they are the cleanest cases by construction.</dd></div>
+      <div id="g-checked-features"><dt>Checked features</dt><dd>Features the audit tested on unseen sentences (<code>slopscope audit</code>).</dd></div>
+      <div id="g-10th-best-strength"><dt>10th-best strength</dt><dd>The activation of its 10th-strongest training example. Technical name: act10.</dd></div>
+      <div id="g-consistency"><dt>Consistency</dt><dd>How close its 10th-best example is to its best; 1 means its top examples are all equally strong. Technical name: plateau ratio.</dd></div>
+      <div id="g-spread-across-groups"><dt>Spread across groups</dt><dd>0 means it fires in one group; 1 means evenly across all of them. Technical name: normalized group entropy (H).</dd></div>
+      <div id="g-more-common-than-in-reference"><dt>More common than in reference</dt><dd>How many times more often it fires in your text than in the reference corpus. 1× means equally often. Technical name: enrichment.</dd></div>
+      <div id="g-in-dialogue"><dt>In dialogue</dt><dd>The share of its sentences that are quoted speech.</dd></div>
+      <div id="g-where-in-a-reply"><dt>Where in a reply</dt><dd>0 means the first sentence of a reply, 1 the last.</dd></div>
+      <div id="g-later-in-a-chat"><dt>Later in a chat</dt><dd>How much more it fires in later turns than in earlier ones. Technical name: turn delta (T±Δ).</dd></div>
+      <div id="g-judge-estimates"><dt>Judge estimates</dt><dd>An LLM's answers to four questions about the sentences, from <code>slopscope audit</code> with a judge. They are model opinion, not measurements.</dd></div>
+      <div id="g-redpen"><dt>RedPen score</dt><dd><a href="https://huggingface.co/dempfi/redpen-slop-11m" target="_blank" rel="noreferrer">RedPen Slop 11M by dempfi</a> (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a>) scores each sentence from 0 to 1. Scores of 0.70 or more are flagged. "Agrees with strength" is the correlation between its scores and this feature's strength across all unseen sentences.</dd></div>
+      <div id="g-chat-format-tokens"><dt>Chat-format tokens</dt><dd>Features that fire mostly on the markers between turns or around thinking, not on the writing. Hidden unless you show them. Technical name: boundary artifacts.</dd></div>
+    </dl>
+  </div>
+</aside>
+<div id="tip" class="tip" hidden></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

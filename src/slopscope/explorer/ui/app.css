@@ -1,0 +1,145 @@
+/* Explorer page layouts. Every value comes from the tokens in slopscope.css (drawn in docs/design/library.html). */
+
+.boot{padding:var(--s6) var(--s5);color:var(--dim)}
+.pop-wrap{position:relative}
+.pop{position:absolute;right:0;top:calc(100% + var(--s1));z-index:6}
+
+/* ---------- Overview ---------- */
+#overview{max-width:1400px;margin:0 auto;padding:var(--s5)}
+.tiles{display:flex;flex-wrap:wrap;gap:var(--s4) var(--s6);margin-bottom:var(--s5)}
+.tiles dt{color:var(--dim);font-size:var(--t-small)}
+.tiles dd{font-size:var(--t-big);font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s5);margin-bottom:var(--s3);color:var(--dim);font-size:var(--t-small)}
+.legend span{display:inline-flex;align-items:center;gap:var(--s2)}
+.key{display:inline-block;width:16px;height:2px;border-radius:1px;background:var(--act)}
+.key.band{height:12px;border-radius:2px;background:var(--raised)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:var(--s4)}
+.chart{background:var(--panel);border-radius:var(--r-surface);padding:var(--s4);min-width:0}
+.chart h2{font-size:var(--t-ui);font-weight:600}
+.chart p{color:var(--dim);font-size:var(--t-small);margin-bottom:var(--s2)}
+.chart svg{display:block;width:100%;height:200px;cursor:pointer}
+.chart text{fill:var(--dim);font-size:var(--t-tag);font-variant-numeric:tabular-nums}
+.chart .band{fill:var(--ink);fill-opacity:.06}
+.chart .grid{stroke:var(--line)}
+.chart .cross{stroke:var(--edge)}
+.chart .line{fill:none;stroke:var(--act);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart .dot{fill:var(--act);stroke:var(--panel);stroke-width:2}
+.tip{position:fixed;z-index:8;pointer-events:none;background:var(--raised);border:1px solid var(--edge);border-radius:var(--r-control);padding:var(--s2) var(--s3);font-size:var(--t-small)}
+.tip div{display:flex;align-items:center;gap:var(--s2)}
+.tip span{color:var(--dim)}
+.table{margin-top:var(--s5)}
+.table summary{cursor:pointer;padding:var(--s2) 0}
+.scroll{overflow-x:auto}
+.table table{border-collapse:collapse;font-size:var(--t-small);font-variant-numeric:tabular-nums}
+.table th,.table td{padding:var(--s1) var(--s3);text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.table th{color:var(--dim);font-weight:400}
+.table th a{display:inline-block;line-height:var(--h-tiny)}
+
+/* ---------- Features: one list, Survey or Detail ---------- */
+body.on-features{height:100vh;display:grid;grid-template-rows:auto auto auto 1fr;overflow:hidden}
+body.on-features #boot{display:none}
+.features{display:grid;grid-template-rows:auto 1fr;min-height:0}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s4);padding:var(--s3) var(--s5)}
+.toolbar .find{flex:0 1 320px}
+.toolbar .viewsw{margin-left:auto}
+.toolbar #re[aria-pressed=true]{background:var(--raised);color:var(--ink)}
+.app{display:grid;min-height:0}
+
+/* Filters: a panel under its button */
+.filters{width:360px;max-height:calc(100vh - 140px);overflow:auto;padding:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-surface);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.filters .about{color:var(--dim);font-size:var(--t-small);margin-bottom:var(--s4)}
+.filters .field{display:grid;gap:var(--s1);margin-bottom:var(--s4)}
+.filters .field-head{display:flex;justify-content:space-between;gap:var(--s2);font-size:var(--t-small)}
+.filters .field-head output{color:var(--dim);font-variant-numeric:tabular-nums}
+.filters .sel,.filters .in{width:100%}
+.filters .check{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-small);min-height:var(--h-tiny)}
+.filters .check input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
+.filters .track{position:relative;height:var(--h-tiny)}
+.filters .track::before{content:"";position:absolute;inset:10px 0;border-radius:2px;background:var(--edge)}
+.filters .track input{position:absolute;inset:0;width:100%;height:var(--h-tiny);margin:0;appearance:none;background:none;pointer-events:none}
+.filters .track input::-webkit-slider-thumb{appearance:none;pointer-events:auto;width:16px;height:16px;border:0;border-radius:8px;background:var(--ink);cursor:ew-resize}
+.filters .track input::-moz-range-thumb{pointer-events:auto;width:16px;height:16px;border:0;border-radius:8px;background:var(--ink);cursor:ew-resize}
+
+/* Detail: rail + one feature + decision bar */
+.app.detail{grid-template-columns:320px minmax(0,1fr)}
+.rail{overflow:auto;padding:var(--s2);background:var(--pane);border-right:1px solid var(--line)}
+.main{display:grid;grid-template-rows:1fr auto;grid-template-columns:minmax(0,1fr);min-height:0}
+.read{overflow:auto;padding:var(--s5) var(--s5) var(--s6)}
+/* Detail lays the feature out in named areas: one column under 1280, two from 1280, three from 1500.
+   Text columns stop at 80 characters; on very wide screens the whole block is centred. */
+.read article{display:grid;justify-content:center;gap:0 var(--s6);
+  grid-template-columns:minmax(0,80ch) minmax(280px,360px);
+  grid-template-areas:"head head" "strip strip" "unseen side" "anchor side"}
+.read .lv-head{grid-area:head}
+.read .strip-row{grid-area:strip;margin:var(--s3) 0 var(--s5)}
+.read .unseen{grid-area:unseen;min-width:0}
+.read .anchor{grid-area:anchor;min-width:0;margin-top:var(--s5)}
+.read .side{grid-area:side;align-self:start}
+.read article.no-unseen{grid-template-areas:"head head" "strip strip" "anchor side"}
+.read article.no-unseen .anchor{margin-top:0}
+@media (min-width:1500px){
+  .read article{grid-template-columns:minmax(0,80ch) minmax(0,80ch) minmax(280px,360px);grid-template-areas:"head head head" "strip strip strip" "unseen anchor side"}
+  .read .anchor{margin-top:0}
+  .read article.no-unseen{grid-template-columns:minmax(0,80ch) minmax(280px,360px);grid-template-areas:"head head" "strip strip" "anchor side"}
+}
+.dbar{display:flex;align-items:center;gap:var(--s3);height:var(--h-bar);padding:0 var(--s5);background:var(--pane);border-top:1px solid var(--line)}
+.dbar .label{width:160px}.dbar .note{flex:1;max-width:280px;min-width:100px}
+.dbar .end{margin-left:auto;display:flex;gap:var(--s2);align-items:center}
+
+/* Survey: rows + side panel */
+.app.survey{grid-template-columns:minmax(0,1fr) 560px}
+.list{overflow:auto;padding:var(--s3) var(--s5) var(--s6)}
+.trow{display:grid;grid-template-columns:180px minmax(0,1fr);gap:var(--s2) var(--s4);width:100%;padding:var(--s3);border:0;border-bottom:1px solid var(--line);border-radius:var(--r-control);background:transparent;text-align:left}
+.trow:hover{background:var(--raised)}
+.trow[aria-current=true]{background:var(--panel);box-shadow:inset 2px 0 var(--accent)}
+.trow .who{display:grid;gap:var(--s1);align-content:start}
+.trow .who .t{font-weight:600}
+.trow .who .m{color:var(--dim);font-size:var(--t-small)}
+.trow .who .dm{margin-bottom:var(--s1)}
+/* three lines reserved before the sentences arrive, so rows never change height */
+.trow ol{display:grid;gap:var(--s1);align-content:start;min-height:calc(3 * 1.5em + 2 * var(--s1))}
+.trow li{display:grid;grid-template-columns:40px minmax(0,1fr);gap:var(--s2)}
+.trow li .z{color:var(--dim);font-size:var(--t-small);font-variant-numeric:tabular-nums}
+.trow li .x{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow.dropped .who .t{color:var(--dim);text-decoration:line-through}
+.panel{display:grid;grid-template-rows:auto 1fr auto;min-height:0;background:var(--panel);border-left:1px solid var(--line)}
+.panel .ph{display:grid;gap:var(--s3);padding:var(--s4) var(--s5);border-bottom:1px solid var(--line)}
+.panel .ph .row{display:flex;align-items:center;gap:var(--s3)}
+.panel .ph .close{margin-left:auto;display:none}
+.panel .body{overflow:auto;padding:var(--s4) var(--s5) var(--s6)}
+.panel .side{margin-top:var(--s6)}
+.panel .side .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.panel .pf{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s3) var(--s5);background:var(--pane);border-top:1px solid var(--line)}
+.panel .pf .btn.plain{margin-left:auto}
+
+.more-rows{height:1px}
+.done,.nothing{display:grid;justify-items:start;align-content:start;gap:var(--s3);max-width:560px;padding:var(--s7) var(--s5)}
+.done h2{font-size:var(--t-title);font-weight:600}
+.done p,.nothing p{color:var(--dim)}
+.note-line{color:var(--dim);font-size:var(--t-small);margin-bottom:var(--s4)}
+
+/* Help: glossary and keys, a side panel over the page */
+.help{position:fixed;right:0;top:var(--h-bar);bottom:0;z-index:7;width:min(460px,92vw);display:grid;grid-template-rows:auto 1fr;background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 32px rgb(0 0 0 / .5)}
+.help-head{display:flex;align-items:center;gap:var(--s3);padding:var(--s4) var(--s5);border-bottom:1px solid var(--line)}
+.help-head h2{font-size:var(--t-head);font-weight:600}
+.help-head .btn{margin-left:auto}
+.help-body{overflow:auto;padding:var(--s4) var(--s5) var(--s6)}
+.help-body h3{font-size:var(--t-small);font-weight:600;color:var(--dim);margin:var(--s5) 0 var(--s2)}
+.help-body h3:first-child{margin-top:0}
+.keys>div{display:grid;grid-template-columns:72px 1fr;gap:var(--s3);padding:var(--s1) 0}
+.glossary>div{padding:var(--s2) 0;border-bottom:1px solid var(--line);scroll-margin-top:var(--s4)}
+.glossary>div.hit{background:var(--raised);border-radius:var(--r-control);padding:var(--s2)}
+.glossary dt{font-weight:600}
+.glossary dd{color:var(--dim);font-size:var(--t-small)}
+.help-note{color:var(--dim);font-size:var(--t-small);margin-top:var(--s3)}
+
+@media (max-width:1399px){ .app.survey{grid-template-columns:minmax(0,1fr) 480px} .trow{grid-template-columns:150px minmax(0,1fr)} }
+@media (max-width:1279px){ .read article,.read article.no-unseen{grid-template-columns:minmax(0,80ch);grid-template-areas:"head" "strip" "unseen" "anchor" "side"} .read .side{margin-top:var(--s6)} }
+@media (max-width:1099px){
+  .app.detail{grid-template-columns:minmax(0,1fr)} .app.detail .rail{display:none} .dbar .end .skip{display:none}
+  .app.survey{grid-template-columns:minmax(0,1fr)} .app.survey.open .list{opacity:.35}
+  .panel{position:fixed;right:0;top:var(--h-bar);bottom:0;z-index:5;width:min(560px,92vw);box-shadow:-12px 0 32px rgb(0 0 0 / .5)}
+  .app.survey:not(.open) .panel{display:none}
+  .panel .ph .close{display:inline-flex}
+  .dbar .label{width:110px} .dbar .end .kbd{display:none}
+}

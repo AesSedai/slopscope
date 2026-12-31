@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+dist/
+build/
+runs/
+# Local design previews can include corpus text and screenshots of real replies.
+docs/mockups/data/
+docs/mockups/*-screens/
