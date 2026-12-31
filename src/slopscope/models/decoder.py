@@ -147,6 +147,18 @@ def load_model_and_tokenizer(
     }.get(dtype.lower(), torch.bfloat16)
 
     cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=trust_remote_code)
+    from .modelopt_nvfp4 import is_modelopt_nvfp4_config, load_modelopt_nvfp4_model
+
+    if is_modelopt_nvfp4_config(cfg, model_id=model_id):
+        model = load_modelopt_nvfp4_model(
+            model_id,
+            torch_dtype=torch_dtype,
+            device_map=device_map,
+            trust_remote_code=trust_remote_code,
+        )
+        tokenizer = load_tokenizer(model_id, trust_remote_code=trust_remote_code)
+        return model, tokenizer
+
     load_kwargs: dict[str, Any] = {
         "dtype": torch_dtype,
         "device_map": device_map,
