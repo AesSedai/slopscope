@@ -191,6 +191,9 @@ def align_messages_with_exact_spans(
         if content_offset < 0:
             # Templates may trim whitespace around content.
             pos = decoded_ans.rfind(content.strip())
+            if pos < 0:
+                # A template can escape a trailing marker outside the measured sentences.
+                pos = decoded_ans.rfind(content[: sents[-1]["char_end"]].strip())
             if pos >= 0:
                 content_offset = pos - (len(content) - len(content.lstrip()))
 

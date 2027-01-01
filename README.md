@@ -35,6 +35,10 @@ slopscope build runs/gemma4
 slopscope score runs/gemma4 --input new-chats.jsonl --out runs/gemma4/scored.jsonl
 ```
 
+**NVIDIA ModelOpt NVFP4.** Pass the checkpoint directory or Hugging Face ID as usual. Capture and scoring keep the text decoder’s weights packed and unpack each projection or requested embedding row as needed. Each worker needs one device with room for the packed decoder and its working memory. SlopScope unpacks weights with Triton when installed on NVIDIA GPUs with compute capability 8.9 or newer. Otherwise it uses PyTorch.
+
+SlopScope supports ModelOpt `NVFP4` and `W4A16_NVFP4` linear and embedding weights with groups of 16, including mixed checkpoints such as Muse Glimmer. Other text weights must be unquantized. Unused vision towers and output heads are skipped. FP8 text layers and checkpoints that store separate experts where Transformers expects fused projections are unsupported.
+
 SlopScope reads existing replies locally, even if another model wrote them. To generate new replies, supply a model server. The judge and RedPen are optional. To see how the per-layer Top-K sparse autoencoders (SAEs) work, read the [methodology](METHODOLOGY.md).
 
 <details>

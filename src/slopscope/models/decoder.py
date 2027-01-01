@@ -152,7 +152,14 @@ def load_model_and_tokenizer(
         "device_map": device_map,
         "trust_remote_code": trust_remote_code,
     }
-    if getattr(cfg, "vision_config", None) is not None:
+    quant = getattr(cfg, "quantization_config", None)
+    if hasattr(quant, "to_dict"):
+        quant = quant.to_dict()
+    if isinstance(quant, dict) and quant.get("quant_method") == "modelopt":
+        from .modelopt_nvfp4 import load_modelopt_decoder
+
+        model = load_modelopt_decoder(model_id, cfg.get_text_config(decoder=True), quant, **load_kwargs)
+    elif getattr(cfg, "vision_config", None) is not None:
         from transformers import AutoModelForImageTextToText
 
         try:
