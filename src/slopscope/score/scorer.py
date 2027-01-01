@@ -5,16 +5,19 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import defaultdict
 from itertools import islice
 from pathlib import Path
 from typing import Any
 
 import torch
 
+from slopscope.attribution import SentenceEvidence
 from slopscope.capture.corpus import count_chats, read_chats
-from slopscope.capture.spans import resolve_record_spans
+from slopscope.capture.spans import ResolvedRecord, resolve_record_spans
 from slopscope.manifest import atomic_write_json
 from slopscope.models import SentenceReader, load_model_and_tokenizer
+from slopscope.models.decoder import pool_sentences
 from slopscope.progress import chat_progress
 from slopscope.sae.encoder import AuditedSAEBank
 
@@ -73,10 +76,50 @@ class FrozenBankScorer:
         }
         self._lock = threading.Lock()
 
-    def _score_layer(self, layer: int, means: torch.Tensor) -> torch.Tensor:
-        entry = self.bank[layer]
-        _, z = entry.standardized_excess(means.to(entry.tau_act.device, non_blocking=True))
-        return z.cpu()
+    def _score_chat(self, resolved: ResolvedRecord):
+        sentences = [
+            SentenceEvidence(self.tok, resolved.input_ids, ms, es, s["text"])
+            for ms, es, s in zip(resolved.meas_spans, resolved.exact_spans, resolved.sentences)
+        ]
+        highlights = defaultdict(list)
+
+        def project(layer, h):
+            entry = self.bank[layer]
+            means = pool_sentences(h, resolved.meas_spans)
+            _, z = entry.standardized_excess(means.to(entry.tau_act.device, non_blocking=True))
+            z = z.cpu()
+            strong = defaultdict(list)
+            for row, column in (z >= 1).nonzero().tolist():
+                strong[row].append(column)
+            if strong:
+                ids = entry.target_ids.tolist()
+                for row, columns in strong.items():
+                    sentence = sentences[row]
+                    spans = sentence.highlights(entry.encoder, h, [ids[c] for c in columns])
+                    for c in columns:
+                        if ids[c] in spans:
+                            highlights[entry.names[c]].append({
+                                "layer": layer, "latent_id": ids[c], "sentence": row,
+                                "text": sentence.text, **spans[ids[c]],
+                            })
+            return z
+
+        scores = self.reader.read_tokens(resolved.input_ids, project)
+
+        def aggregate(filtered=False):
+            metrics = aggregate_layer_excess(
+                self.bank, scores, n_sents=len(sentences), z_cap=self.z_cap,
+                keep_masks=self.keep_masks if filtered else None,
+            )
+            for hit in metrics["hit_details"]:
+                hit["highlights"] = [
+                    span for span in highlights[hit["name"]]
+                    if not filtered or (span["layer"], span["latent_id"]) not in self.exclude_latents
+                ]
+            return metrics
+
+        full = aggregate()
+        return full, aggregate(filtered=True) if self.exclude_latents else full
 
     @torch.no_grad()
     def score_batch(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -101,19 +144,10 @@ class FrozenBankScorer:
                     )
                     continue
 
-                z_by_layer = self.reader.read(resolved.input_ids, resolved.meas_spans, self._score_layer)
-                n_sents = len(resolved.meas_spans)
-                full_res = aggregate_layer_excess(self.bank, z_by_layer, n_sents=n_sents, z_cap=self.z_cap)
-                filt_res = (
-                    aggregate_layer_excess(
-                        self.bank, z_by_layer, n_sents=n_sents, z_cap=self.z_cap, keep_masks=self.keep_masks
-                    )
-                    if self.exclude_latents
-                    else full_res
-                )
+                full_res, filt_res = self._score_chat(resolved)
                 out.append(
                     {
-                        "n_sents": n_sents,
+                        "n_sents": len(resolved.meas_spans),
                         "n_tokens": n_toks,
                         "excluded_short": False,
                         "full": full_res,

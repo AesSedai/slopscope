@@ -10,10 +10,16 @@ from functools import partial
 from importlib import import_module
 from importlib.util import find_spec
 from types import ModuleType
-from typing import Any
+from typing import Any, TypeVar
 
 import torch
 from torch import nn
+
+T = TypeVar("T")
+
+
+def pool_sentences(h: torch.Tensor, spans: list[tuple[int, int]]) -> torch.Tensor:
+    return torch.stack([h[start:end].mean(dim=0, dtype=torch.float32) for start, end in spans])
 
 
 def model_adapter(config: Any) -> ModuleType | None:
@@ -239,15 +245,30 @@ class SentenceReader:
         *,
         prefix: Prefix | None = None,
     ) -> dict[int, torch.Tensor]:
+        if prefix is not None:
+            offset = len(prefix.ids)
+            if any(start < offset for start, _ in spans):
+                raise ValueError("Cached prefix differs from input or overlaps a measured span")
+            spans = [(start - offset, end - offset) for start, end in spans]
+        return self.read_tokens(ids, lambda layer, h: project(layer, pool_sentences(h, spans)), prefix=prefix)
+
+    @torch.no_grad()
+    def read_tokens(
+        self,
+        ids: list[int],
+        project: Callable[[int, torch.Tensor], T],
+        *,
+        prefix: Prefix | None = None,
+    ) -> dict[int, T]:
+        """Project token states inside each hook, before the decoder releases them."""
         results = {}
         offset = 0
         kwargs = {}
         if prefix is not None:
             offset = len(prefix.ids)
-            if ids[:offset] != prefix.ids or any(start < offset for start, _ in spans):
-                raise ValueError("Cached prefix differs from input or overlaps a measured span")
+            if ids[:offset] != prefix.ids:
+                raise ValueError("Cached prefix differs from input")
             kwargs[prefix.argument] = deepcopy(prefix.cache)
-            spans = [(start - offset, end - offset) for start, end in spans]
 
         def hook_for(layer: int):
             def hook(_module, _inputs, output):
@@ -264,8 +285,7 @@ class SentenceReader:
                     or h.shape[1] != getattr(self.config, "hidden_size", h.shape[1])
                 ):
                     raise ValueError(f"Layer {layer}: unexpected hidden state shape {tuple(h.shape)}")
-                means = torch.stack([h[start:end].mean(dim=0, dtype=torch.float32) for start, end in spans])
-                results[layer] = project(layer, means)
+                results[layer] = project(layer, h)
 
             return hook
 

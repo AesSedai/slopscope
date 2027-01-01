@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from slopscope.sae.encoder import TopKSAEEncoder
 from slopscope.sae.train import load_activation_metas, load_layers_from_shards
 
 from . import redpen
+from .evidence import build_evidence
 from .judge import JudgeClient
 
 # Protocol-agnostic rubric mapping `question_key -> instructions`
@@ -130,6 +132,7 @@ def audit_candidate_latents(
     min_hi_hits: int = 4,
     workers: int = 16,
     layer_chunk_size: int = 4,
+    highlight: Callable | None = None,
 ) -> dict[str, Any]:
     """Measure probe hits. Only an explicit judge receives the samples and assigns grades."""
     t0 = time.monotonic()
@@ -157,6 +160,7 @@ def audit_candidate_latents(
     redpen_scores = redpen.score_sentences(redpen_dir, texts) if redpen_dir is not None else None
 
     items: list[dict[str, Any]] = []
+    profiles = {}
     batches = range(0, len(needed_layers), chunk_sz)
     for c_start in tqdm(batches, desc="Auditing layer batches", ncols=76, disable=len(batches) == 1):
         layer_chunk = needed_layers[c_start : c_start + chunk_sz]
@@ -177,6 +181,7 @@ def audit_candidate_latents(
                 z = enc_acts[:, lid].numpy().astype(np.float64) / scale
                 idx_z025 = np.where((z >= 0.25) & (z < 1.0))[0]
                 idx_z10 = np.where(z >= 1.0)[0]
+                profiles[f"{L}.{lid}"] = {int(i): float(z[i]) for i in np.flatnonzero(z >= 0.5)}
 
                 hi_sample = sample_hits(idx_z10, z, groups, 10)
                 hi_groups = {groups[i] for i in hi_sample}
@@ -212,6 +217,9 @@ def audit_candidate_latents(
     # Encoding is grouped by layer. Show the results in the original lens or review order.
     order = {(int(c["layer"]), int(c["latent_id"])): i for i, c in enumerate(candidates)}
     items.sort(key=lambda item: order[item["layer"], item["latent_id"]])
+    # The evidence keeps the same order, so its groups (review batches) come in review order too.
+    profiles = dict(sorted(profiles.items(), key=lambda kv: order[tuple(map(int, kv[0].split(".")))]))
+    evidence = build_evidence(metas, profiles, highlight)
     partial_path = out_path.with_name(out_path.stem + ".partial.jsonl")
     judge_id = None
     judge_errors = 0
@@ -233,9 +241,11 @@ def audit_candidate_latents(
         "judge_id": judge_id,
         "n_judged": sum("scores" in item for item in items),
         "judge_errors": judge_errors,
+        "related_pairs": len(evidence["pairs"]),
+        "highlights": evidence["n_highlights"],
         "elapsed_s": round(time.monotonic() - t0, 2),
     }
-    result = {"summary": summary, "latents": items}
+    result = {"summary": summary, "latents": items, "evidence": evidence}
     if redpen_scores is not None:
         summary["redpen"] = {
             "model": redpen_dir.name,

@@ -40,7 +40,7 @@ body.on-features{height:100vh;display:grid;grid-template-rows:auto auto auto 1fr
 body.on-features #boot{display:none}
 .features{display:grid;grid-template-rows:auto 1fr;min-height:0}
 .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s4);padding:var(--s3) var(--s5)}
-.toolbar .find{flex:0 1 320px}
+.toolbar .find{flex:0 1 360px}
 .toolbar .viewsw{margin-left:auto}
 .toolbar #re[aria-pressed=true]{background:var(--raised);color:var(--ink)}
 .app{display:grid;min-height:0}
@@ -60,31 +60,13 @@ body.on-features #boot{display:none}
 .filters .track input::-webkit-slider-thumb{appearance:none;pointer-events:auto;width:16px;height:16px;border:0;border-radius:8px;background:var(--ink);cursor:ew-resize}
 .filters .track input::-moz-range-thumb{pointer-events:auto;width:16px;height:16px;border:0;border-radius:8px;background:var(--ink);cursor:ew-resize}
 
-/* Detail: rail + one feature + decision bar */
+/* Detail: the list in a rail, then one batch of related features: a band per feature, training | unseen side by
+   side. No decision bar: each band has its own Keep and Drop; the keys act on the current band. */
 .app.detail{grid-template-columns:320px minmax(0,1fr)}
 .rail{overflow:auto;padding:var(--s2);background:var(--pane);border-right:1px solid var(--line)}
-.main{display:grid;grid-template-rows:1fr auto;grid-template-columns:minmax(0,1fr);min-height:0}
-.read{overflow:auto;padding:var(--s5) var(--s5) var(--s6)}
-/* Detail lays the feature out in named areas: one column under 1280, two from 1280, three from 1500.
-   Text columns stop at 80 characters; on very wide screens the whole block is centred. */
-.read article{display:grid;justify-content:center;gap:0 var(--s6);
-  grid-template-columns:minmax(0,80ch) minmax(280px,360px);
-  grid-template-areas:"head head" "strip strip" "unseen side" "anchor side"}
-.read .lv-head{grid-area:head}
-.read .strip-row{grid-area:strip;margin:var(--s3) 0 var(--s5)}
-.read .unseen{grid-area:unseen;min-width:0}
-.read .anchor{grid-area:anchor;min-width:0;margin-top:var(--s5)}
-.read .side{grid-area:side;align-self:start}
-.read article.no-unseen{grid-template-areas:"head head" "strip strip" "anchor side"}
-.read article.no-unseen .anchor{margin-top:0}
-@media (min-width:1500px){
-  .read article{grid-template-columns:minmax(0,80ch) minmax(0,80ch) minmax(280px,360px);grid-template-areas:"head head head" "strip strip strip" "unseen anchor side"}
-  .read .anchor{margin-top:0}
-  .read article.no-unseen{grid-template-columns:minmax(0,80ch) minmax(280px,360px);grid-template-areas:"head head" "strip strip" "anchor side"}
-}
-.dbar{display:flex;align-items:center;gap:var(--s3);height:var(--h-bar);padding:0 var(--s5);background:var(--pane);border-top:1px solid var(--line)}
-.dbar .label{width:160px}.dbar .note{flex:1;max-width:280px;min-width:100px}
-.dbar .end{margin-left:auto;display:flex;gap:var(--s2);align-items:center}
+.main{display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
+.read{overflow:auto;padding:0 var(--s5) var(--s6)}
+.batch{max-width:1480px;margin:0 auto}
 
 /* Survey: rows + side panel */
 .app.survey{grid-template-columns:minmax(0,1fr) 560px}
@@ -107,8 +89,6 @@ body.on-features #boot{display:none}
 .panel .ph .row{display:flex;align-items:center;gap:var(--s3)}
 .panel .ph .close{margin-left:auto;display:none}
 .panel .body{overflow:auto;padding:var(--s4) var(--s5) var(--s6)}
-.panel .side{margin-top:var(--s6)}
-.panel .side .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
 .panel .pf{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s3) var(--s5);background:var(--pane);border-top:1px solid var(--line)}
 .panel .pf .btn.plain{margin-left:auto}
 
@@ -134,12 +114,17 @@ body.on-features #boot{display:none}
 .help-note{color:var(--dim);font-size:var(--t-small);margin-top:var(--s3)}
 
 @media (max-width:1399px){ .app.survey{grid-template-columns:minmax(0,1fr) 480px} .trow{grid-template-columns:150px minmax(0,1fr)} }
-@media (max-width:1279px){ .read article,.read article.no-unseen{grid-template-columns:minmax(0,80ch);grid-template-areas:"head" "strip" "unseen" "anchor" "side"} .read .side{margin-top:var(--s6)} }
 @media (max-width:1099px){
-  .app.detail{grid-template-columns:minmax(0,1fr)} .app.detail .rail{display:none} .dbar .end .skip{display:none}
+  .app.detail{grid-template-columns:minmax(0,1fr)} .app.detail .rail{display:none}
   .app.survey{grid-template-columns:minmax(0,1fr)} .app.survey.open .list{opacity:.35}
   .panel{position:fixed;right:0;top:var(--h-bar);bottom:0;z-index:5;width:min(560px,92vw);box-shadow:-12px 0 32px rgb(0 0 0 / .5)}
   .app.survey:not(.open) .panel{display:none}
   .panel .ph .close{display:inline-flex}
-  .dbar .label{width:110px} .dbar .end .kbd{display:none}
+}
+
+@media (max-width:1439px){ .band-head .sub{display:none} }
+@media (max-width:1279px){ .band-head .note{width:140px} }
+@media (max-width:1099px){
+  .band-cols{grid-template-columns:minmax(0,1fr);gap:var(--s3)} .cols-head{display:none}
+  [data-head]::before{content:attr(data-head);display:block;font-size:var(--t-small);font-weight:600;margin-bottom:var(--s1)}
 }

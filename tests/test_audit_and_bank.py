@@ -153,6 +153,38 @@ def probe_run(tmp_path: Path):
     return probe_dir, sae_dir, long_text
 
 
+def test_audit_replays_only_probe_jobs_with_hits(tmp_path, probe_run, monkeypatch):
+    probe, _, _ = probe_run
+    layout = RunLayout(tmp_path)
+    layout.review_json_path.write_text(json.dumps({"latents": [{"layer": 10, "latent_id": 0}]}))
+    jobs = layout.compiled_dir / "probe" / "compiled_jobs.jsonl"
+    jobs.parent.mkdir(parents=True)
+    jobs.write_text("".join(json.dumps({"job_id": j, "messages": [j]}) + "\n" for j in ["a", "b", "unused"]))
+    path = probe / "sentences_meta.jsonl"
+    metas = [json.loads(line) for line in path.read_text().splitlines()]
+    for i, m in enumerate(metas):
+        m.update(job_id="a" if i % 2 else "b", window_tokens=10+i)
+    path.write_text("".join(json.dumps(m) + "\n" for m in metas))
+
+    def workers(target, assignments, log_dir, report):
+        assert [gpu for gpu, _ in assignments] == [2, 3]
+        assert {messages[0] for _, args in assignments for messages, _ in args[0]} == {"a", "b"}
+        for _, args in assignments:
+            for _, rows in args[0]:
+                report([(i, key, {"char_start": 0, "char_end": 4}) for i, _, keys in rows for key in keys])
+
+    monkeypatch.setattr("slopscope.audit.highlights.run_gpu_workers", workers)
+    main(["audit", str(tmp_path), "--gpus", "2-3"])
+    doc = json.loads(layout.audit_path.read_text())
+    n = doc["latents"][0]["n_z10"]
+    assert doc["evidence"]["n_highlights"] == n > 0
+    assert len(doc["evidence"]["by_latent"]["10.0"]["rows"]) == n
+    main(["audit", str(tmp_path)])
+    cpu = json.loads(layout.audit_path.read_text())
+    assert cpu["evidence"]["n_highlights"] == 0
+    assert cpu["evidence"]["by_latent"] == doc["evidence"]["by_latent"]
+
+
 def test_judge_sample_prioritizes_groups_before_repeat_hits():
     groups = ["a"] * 90 + list("bcdefghijklmn")
     z = np.linspace(2, 1, len(groups))

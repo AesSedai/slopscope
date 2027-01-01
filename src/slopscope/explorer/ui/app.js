@@ -19,14 +19,13 @@ function h(tag, props = {}, ...children) {
   return e;
 }
 const int = v => Number(v).toLocaleString('en-US');
-const pct = v => `${Math.round(100 * v)}%`;
 const two = v => Number(v).toFixed(2);
 const plural = (n, one, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
 const kbd = k => h('span', { class: 'kbd', 'aria-hidden': 'true' }, k);
 const editing = () => document.activeElement?.matches?.('input,textarea,select');
 
 let overview, state = { ...Core.START }, t = null;
-let auditByLatent = {}, auditRows = [], probeCount = 0, redpen = null, redpenScores = null;
+let auditByLatent = {}, auditRows = [], probeCount = 0, redpen = null;
 const defaultLens = () => (overview.has_audit ? 'audit' : 'strong');
 const lensById = id => overview.lenses.find(l => l.id === id);
 const rowKey = r => `${t.layer[r]}.${t.cols.latent_id[r]}`;
@@ -67,6 +66,25 @@ function loadTable() {
   }).catch(e => { tablePromise = null; throw e; });
   return tablePromise;
 }
+// Evidence (unseen sentences, highlights, related features) is about 9 MB, so it loads only when a checked-feature
+// view needs it, once per build. ev stays null for older runs, and evidenceLost says it was there but didn't load.
+let evidencePromise = null, ev = null, evidenceLost = false, batchList = [], batchOf = new Map();
+function loadEvidence() {
+  if (!overview.has_evidence || ev) return Promise.resolve(ev);
+  evidencePromise ??= getJSON(`data/evidence.json?v=${overview.build_id}`).then(x => {
+    ev = x; evidenceLost = false;
+    batchList = ev.groups;
+    batchOf = new Map(batchList.flatMap(b => b.map(k => [k, b])));
+    samples.clear();
+    return ev;
+  }).catch(e => { evidencePromise = null; evidenceLost = true; throw e; });
+  return evidencePromise;
+}
+const evFor = key => ev?.by_latent?.[key] || null;
+const batchFor = key => (state.lens === 'audit' && batchOf.get(key)) || [key];
+const samples = new Map();
+const sampleFor = key => { if (!samples.has(key)) samples.set(key, Core.sample(ev, key)); return samples.get(key); };
+
 let wanted = null;
 function fetchExamples(row) {
   if (t.full.has(row)) return Promise.resolve(t.full.get(row));
@@ -216,7 +234,7 @@ function buildList(masks) {
   const families = state.layer === null && state.lens !== 'audit';
   let rows;
   if (state.lens === 'audit') {
-    rows = auditRows.filter(r => !masks || masks.has(r));
+    rows = (ev ? batchList.flat().map(k => t.rowOf.get(k)).filter(r => r !== undefined) : auditRows).filter(r => !masks || masks.has(r));
     if (redpen) Core.sortProbe(rows, state.sort, r => auditFor(r).redpen?.pearson_r);
   } else {
     rows = Core.select(t, { lens: state.lens, sort: state.sort, filters: state.filters, layer: state.layer, masks });
@@ -239,6 +257,12 @@ async function renderFeatures() {
   const mine = ++turn;
   syncToolbar();
   let masks;
+  if (overview.has_evidence && !ev) {
+    const app = $('app');
+    if (!app.children.length) app.replaceChildren(h('p', { class: 'boot' }, 'Loading unseen sentences…'));
+    try { await loadEvidence(); } catch (_) { /* Detail falls back to the audit's own sample and says so */ }
+    if (mine !== turn) return;
+  }
   try {
     await loadTable();
     masks = await search();
@@ -288,7 +312,7 @@ function withExamples(row, fill) {
 function nothing(list) {
   const lens = state.lens === 'audit' ? 'Checked features' : lensById(state.lens)?.label;
   if (!list.all.length) {
-    if (state.q) return h('div', { class: 'nothing' }, h('p', {}, `No features in ${lens} match “${state.q}”.`), h('button', { class: 'btn', type: 'button', onclick: () => go({ q: '' }, { replace: true }) }, 'Clear the search'));
+    if (state.q) return h('div', { class: 'nothing' }, h('p', {}, `No features in ${lens} have training examples or groups matching “${state.q}”.`), h('button', { class: 'btn', type: 'button', onclick: () => go({ q: '' }, { replace: true }) }, 'Clear the search'));
     if (!Core.same(state.filters, Core.NO_FILTERS)) return h('div', { class: 'nothing' }, h('p', {}, 'No features pass these filters.'), h('button', { class: 'btn', type: 'button', onclick: () => go({ filters: Core.NO_FILTERS }, { replace: true }) }, 'Reset filters'));
     return h('div', { class: 'nothing' }, h('p', {}, `${lens} is empty for this run.`));
   }
@@ -382,14 +406,6 @@ function term(text, entry = text) {
   const id = GLOSSARY.get(entry.toLowerCase());
   return id ? h('span', { class: 'term', role: 'button', tabindex: 0, 'data-entry': id, title: 'What this means' }, text) : text;
 }
-function highlighter(masks, row) {
-  const re = Core.matcher(state.q, state.re), hits = masks?.get(row) || 0;
-  return { mark: s => Core.segments(s, re).map(([part, hit]) => (hit ? h('mark', {}, part) : part)), hits };
-}
-function exRow(value, bar, text, from, mark) {
-  return h('li', { class: 'ex', tabindex: 0 }, h('div', { class: 'v' }, value, h('i', { '--a': `${Math.min(100, Math.max(0, bar))}%` })),
-    h('div', { class: 'said' }, ...mark(text)), h('div', { class: 'from' }, from));
-}
 function head(row) {
   return h('div', { class: 'lv-head' }, h('h2', {}, featureName(row)),
     h('span', { class: 'sub' }, `fires on ${int(t.cols.fire_count[row])} sentences in ${int(t.cols.n_groups[row])} `, term('groups', 'Group')));
@@ -410,89 +426,125 @@ function strip(row) {
 }
 
 // Evidence bands. Each band shows `n` rows and expands in place.
-const expanded = new Set();
-function band(id, title, detail, items, n) {
-  const sec = h('section', { class: 'band' });
+// ---------- Detail: a batch of related features ----------
+// Detail shows one batch at a time (the audit's evidence.groups; any other feature is a batch of one), each feature as
+// a band: training examples on the left ("is there one thing here?"), unseen strong matches on the right ("does it
+// hold on new text?"). Highlights exist only for unseen sentences, from `audit --gpus`. Each band has its own Keep and
+// Drop; the keys act on the current one.
+function painted(text, span, re = Core.matcher(state.q, state.re)) {
+  return Core.paint(text, span, re).map(([part, f]) => {
+    const inner = f.mark ? h('mark', {}, part) : part;
+    return f.emph ? h('em', { class: 'hl' }, inner) : inner;
+  });
+}
+function unseenItem(row, key) {
+  const s = ev.sentences[row], span = s.hits[key]?.highlight;
+  return h('li', { class: 'sx' }, h('div', { class: 'said' }, ...painted(s.text, span)),
+    h('div', { class: 'from' }, h('span', {}, s.group), span || !ev.n_highlights ? null : h('span', {}, term('no highlight', 'Highlight'))));
+}
+function trainingItem(e) {
+  const [, text, group] = e;
+  return h('li', { class: 'sx' }, h('div', { class: 'said' }, ...painted(text, null)), h('div', { class: 'from' }, h('span', {}, group)));
+}
+// A column that shows its first items and opens the rest in place, a page at a time; how far is kept per feature.
+const opened = new Map();
+function column(id, items, first) {
+  const ol = h('ol', { class: 's-list' }), foot = h('div', {});
   const draw = () => {
-    const open = expanded.has(id), more = items.length - n;
-    // replaceChildren turns null into the text "null", so leave the button out instead of passing null
-    sec.replaceChildren(h('h3', {}, title, ' ', h('span', {}, detail)), h('ol', {}, open ? items : items.slice(0, n)),
-      ...(more > 0 ? [h('button', { type: 'button', class: 'btn plain more', onclick: () => { if (open) expanded.delete(id); else expanded.add(id); draw(); } },
-        open ? `Show ${n}` : `Show ${more} more`)] : []));
+    const n = opened.get(id) || first, left = items.length - n;
+    ol.replaceChildren(...items.slice(0, n).map(make => make()));
+    foot.replaceChildren(...(left > 0 ? [h('button', { type: 'button', class: 'btn plain more', onclick: () => { opened.set(id, n + 50); draw(); } },
+      `${int(Math.min(50, left))} more`)] : []));
   };
   draw();
-  return sec;
+  return [ol, foot];
 }
-function unseenBands(row, masks, nStrong, nWeaker) {
-  const aud = auditFor(row);
-  if (!aud) return [];
-  const { mark } = highlighter(null, row), key = rowKey(row);
-  const top = Math.max(1, ...aud.hi_hits.map(x => x[1]));
-  const item = ([i, z, text]) => exRow(two(z), 100 * z / top, text, redpen && redpenScores
-    ? [h('span', {}, `RedPen ${two(redpenScores[i])}`), redpenScores[i] >= redpen.threshold ? h('span', { class: 'flag' }, 'flagged') : null] : null, mark);
-  const groups = (shownG, all) => (all == null ? '' : ` · from ${shownG} of ${plural(all, 'group')}`);
-  const out = [];
-  if (aud.hi_hits.length) out.push(band(`${key}:strong`, term('Strong matches'), `in unseen sentences · ${aud.hi_hits.length} of ${int(aud.n_z10)} shown${groups(aud.hi_sample_groups, aud.hi_groups)}`, aud.hi_hits.map(item), nStrong));
-  if (aud.mid_hits.length) out.push(band(`${key}:weaker`, term('Weaker matches'), `in unseen sentences · ${aud.mid_hits.length} of ${int(aud.n_mid ?? aud.mid_hits.length)} shown${groups(aud.mid_sample_groups, aud.mid_groups)}`, aud.mid_hits.map(item), nWeaker));
-  if (!out.length) out.push(h('p', { class: 'note-line' }, `No unseen sentences reached a strength of 0.25 (of ${plural(probeCount, 'sentence')} tested).`));
-  return out;
+function trainingColumn(row, masks) {
+  const key = rowKey(row), hits = masks?.get(row) || 0;
+  const box = h('div', { class: 'col-t' }, h('ol', { class: 's-list' }, h('li', { class: 'sx', style: { minHeight: '96px' } })));
+  withExamples(row, ex => {
+    const order = [...ex.keys()].sort((a, b) => (hits >> b & 1) - (hits >> a & 1));
+    box.replaceChildren(...column(`t:${key}`, order.map(i => () => trainingItem(ex[i])), 4));
+  });
+  return box;
 }
-function trainingBand(row, masks, n) {
-  const sec = h('section', { class: 'band' }, h('h3', {}, term('Training examples'), ' ', h('span', {}, 'loading')), h('ol', {}, h('li', { class: 'ex', style: { minHeight: '64px' } })));
-  fetchExamples(row).then(ex => {
-    if (!ex) return;
-    const { mark, hits } = highlighter(masks, row);
-    let order = ex.map((_, i) => i);
-    if (hits) order = [...order.filter(i => hits >> i & 1), ...order.filter(i => !(hits >> i & 1))];
-    const items = order.map(i => {
-      const [act, text, group, tag, turnNo, dlg] = ex[i], g = overview.tags[tag] || {};
-      return exRow(two(act), 100 * act, text, [h('span', {}, ...mark(group)), g.source ? h('span', {}, g.source) : null, h('span', {}, `turn ${turnNo}`), dlg ? h('span', {}, 'dialogue') : null], mark);
-    });
-    sec.replaceWith(band(`${rowKey(row)}:training`, term('Training examples'), `the ${plural(ex.length, 'strongest', 'strongest')}`, items, n));
-  }).catch(() => {});
-  return sec;
-}
-function facts(row) {
-  const c = t.cols, aud = auditFor(row);
-  const f = (k, v, entry = k) => h('div', {}, h('dt', {}, term(k, entry)), h('dd', {}, v));
-  const sections = [h('section', {}, h('h3', {}, 'About this feature'), h('dl', { class: 'facts' },
-    f('10th-best strength', c.act10[row] ? two(c.act10[row]) : 'n/a'), f('Consistency', c.act10[row] ? two(c.plateau_ratio[row]) : 'n/a'),
-    f('Spread across groups', two(c.group_entropy[row])), f('More common than in reference', `${two(c.enrich_target_vs_ref[row])}×`),
-    f('In dialogue', pct(c.dlg_share[row])), f('Where in a reply', two(c.rel_pos_mean[row])),
-    f('Later in a chat', `${c.turn_delta[row] < 0 ? '−' : '+'}${Math.abs(c.turn_delta[row]).toFixed(1)}`)))];
-  if (aud) {
-    const s = aud.scores, labels = [['is_genuine_slop_trope', 'Is an overused trope'], ['synonym_generalizing', 'Covers paraphrases'],
-      ['high_z_coherent', 'Strong matches share a pattern'], ['mid_z_coherent', 'Weaker matches share it']].filter(([k]) => Number.isFinite(s[k]));
-    const judge = aud.judge_error ? h('p', { class: 'note-line' }, 'The judge request failed. Run the audit again to retry this feature.')
-      : aud.insufficient_high_z ? h('p', { class: 'note-line' }, 'Too few strong matches for the judge to assess.')
-        : labels.length ? h('dl', { class: 'facts' }, labels.map(([k, label]) => h('div', {}, h('dt', {}, label), h('dd', {}, pct(s[k]))))) : null;
-    if (judge) sections.push(h('section', {}, h('h3', {}, term('Judge estimates'), ' ', h('span', {}, 'model opinion')), judge));
-    if (aud.redpen && redpen) {
-      const rate = (x, n) => (n ? `${pct(x / n)} (${int(x)} of ${int(n)})` : 'n/a'), r = aud.redpen.pearson_r;
-      sections.push(h('section', {}, h('h3', {}, term('RedPen score', 'RedPen score'), ' ', h('span', {}, 'another model')), h('dl', { class: 'facts' },
-        h('div', {}, h('dt', {}, 'Strong matches flagged'), h('dd', {}, rate(aud.redpen.strong_flagged, aud.n_z10))),
-        h('div', {}, h('dt', {}, 'Weaker matches flagged'), h('dd', {}, rate(aud.redpen.mid_flagged, aud.n_mid))),
-        h('div', {}, h('dt', {}, 'All unseen sentences flagged'), h('dd', {}, probeCount ? pct(redpen.n_flagged / probeCount) : 'n/a')),
-        h('div', {}, h('dt', {}, 'Agrees with strength (r)'), h('dd', {}, r == null ? 'n/a' : two(r))))));
+function unseenColumn(key) {
+  const sm = sampleFor(key), box = h('div', { class: 'col-u' });
+  const draw = () => {
+    if (!sm.total) return box.replaceChildren(h('p', { class: 'note-line' }, `No strong matches among ${plural(probeCount, 'unseen sentence')}.`));
+    if (opened.has(`u:${key}`)) {
+      return box.replaceChildren(...column(`u:${key}`, sm.rows.map(r => () => unseenItem(r, key)), 50),
+        h('button', { type: 'button', class: 'btn plain more', onclick: () => { opened.delete(`u:${key}`); draw(); } }, 'Back to the sample'));
     }
-  }
-  return h('div', { class: 'side' }, sections);
+    box.replaceChildren(h('ol', { class: 's-list' }, sm.shown.map(r => unseenItem(r, key))),
+      ...(sm.odd.length ? [h('p', { class: 'odd-head' }, 'Least like the rest'), h('ol', { class: 's-list' }, sm.odd.map(r => unseenItem(r, key)))] : []),
+      ...(sm.total > sm.shown.length + sm.odd.length ? [h('button', { type: 'button', class: 'btn plain more', onclick: () => { opened.set(`u:${key}`, 50); draw(); } },
+        `All ${int(sm.total)}, strongest first`)] : []));
+  };
+  draw();
+  return box;
 }
-function decideButtons(row) {
+function unseenFor(row) {
+  const key = rowKey(row);
+  if (evFor(key)) return unseenColumn(key);
+  const why = !auditFor(row)
+    ? (overview.has_audit ? 'Not checked on unseen sentences. Run slopscope audit on this list to add them.'
+      : 'No unseen sentences yet. Run slopscope audit to test features on text held back from training.')
+    : evidenceLost ? "The unseen sentences didn't load. Reload the page to try again."
+      : "This run's audit has no unseen-sentence evidence. Run slopscope audit again to add it.";
+  return h('div', { class: 'col-u' }, h('p', { class: 'note-line' }, why));
+}
+function bandHead(row) {
+  const key = rowKey(row), current = key === state.cur;
+  return h('div', { class: 'band-head' }, dot(Core.decisionOf(marks, key)),
+    h('h3', {}, featureName(row)), h('span', { class: 'sub' }, evFor(key) ? `${plural(evFor(key).rows.length, 'strong match', 'strong matches')} in unseen text`
+      : `fires on ${plural(t.cols.fire_count[row], 'training sentence')}`),
+    h('div', { class: 'end' }, words(row, { named: true, onfocus: () => { if (state.cur !== key) go({ cur: key }, { replace: true }); } }),
+      decideButtons(row, current)));
+}
+// Under 1100 px the columns stack and each shows its own heading (the column heads above are hidden).
+const headed = (el, label) => { el.dataset.head = label; return el; };
+function band(row, masks) {
+  const key = rowKey(row), d = Core.decisionOf(marks, key);
+  return h('section', { class: `fband${d === 'dropped' ? ' dropped' : ''}`, 'data-key': key, 'aria-current': key === state.cur ? 'true' : null, 'aria-label': featureName(row),
+    onclick: e => { if (!e.target.closest('button,input,a,.term') && state.cur !== key) go({ cur: key }, { replace: true }); } },
+  bandHead(row), h('div', { class: 'band-cols' }, headed(trainingColumn(row, masks), 'In training text'), headed(unseenFor(row), 'In unseen text')));
+}
+function batchView(cur, masks) {
+  const b = batchFor(rowKey(cur));
+  const rows = b.map(k => t.rowOf.get(k)).filter(r => r !== undefined);
+  const done = b.filter(k => Core.decisionOf(marks, k) !== 'undecided').length;
+  return h('div', { class: 'read' }, h('div', { class: 'batch' },
+    h('div', { class: 'batch-head' },
+      h('h2', {}, b.length > 1 ? `${b.length} related features` : 'One feature'),
+      h('span', { class: 'n' }, b.length > 1 ? [`${done} of ${b.length} decided · `, term('related', 'Related features'), ' because they fire on many of the same unseen sentences']
+        : evFor(b[0]) ? 'No other checked feature fires on enough of the same unseen sentences.' : null),
+      ev && !ev.n_highlights ? h('span', { class: 'n' }, 'This audit ran without --gpus, so unseen sentences have no highlights.') : null,
+      h('div', { class: 'end' }, undoButton())),
+    h('div', { class: 'cols-head' },
+      h('div', {}, h('b', {}, term('In training text', 'Training examples')), h('span', {}, ' · strongest first · is there one thing here?')),
+      h('div', {}, h('b', {}, term('In unseen text', 'Unseen sentences')), h('span', {}, ' · spread across its strong matches · does it hold?'))),
+    rows.map(r => band(r, masks))));
+}
+
+// Keep and Drop for `row`; the key hints show only where the keys act (the current feature).
+function decideButtons(row, keys = true) {
   const d = Core.decisionOf(marks, rowKey(row));
   return h('div', { class: 'decide' },
-    h('button', { type: 'button', class: 'btn keep', 'aria-pressed': d === 'kept' ? 'true' : 'false', onclick: () => decide('kept') }, d === 'kept' ? 'Kept' : 'Keep', kbd('A')),
-    h('button', { type: 'button', class: 'btn drop', 'aria-pressed': d === 'dropped' ? 'true' : 'false', onclick: () => decide('dropped') }, d === 'dropped' ? 'Dropped' : 'Drop', kbd('X')));
+    h('button', { type: 'button', class: 'btn keep', 'aria-pressed': d === 'kept' ? 'true' : 'false', onclick: () => decide('kept', row) }, d === 'kept' ? 'Kept' : 'Keep', keys ? kbd('A') : null),
+    h('button', { type: 'button', class: 'btn drop', 'aria-pressed': d === 'dropped' ? 'true' : 'false', onclick: () => decide('dropped', row) }, d === 'dropped' ? 'Dropped' : 'Drop', keys ? kbd('X') : null));
 }
+const dot = d => h('span', { class: `dm ${d === 'undecided' ? '' : d}`, 'aria-label': d === 'undecided' ? 'Undecided' : d === 'kept' ? 'Kept' : 'Dropped' });
 function undoButton() {
   const last = undoStack[undoStack.length - 1];
   if (!last) return null;
   const was = last.next || 'undecided';
   return h('button', { type: 'button', class: 'btn plain', onclick: undo }, `Undo: ${was === 'undecided' ? 'cleared' : was} feature ${last.key.split('.')[1]}`, kbd('U'));
 }
-function words(row) {
+// Label and note for `row`. `named` puts the feature in the field's accessible name, for pages showing several.
+function words(row, { named = false, onfocus = null } = {}) {
   const m = marks[rowKey(row)] || {};
-  const field = (cls, label, key) => h('input', { class: `in ${cls}`, 'aria-label': label, placeholder: label, value: m[key] || '', maxlength: key === 'label' ? 80 : 400,
+  const field = (cls, label, key) => h('input', { class: `in ${cls}`, 'aria-label': named ? `${label} for ${featureName(row)}` : label, placeholder: label, value: m[key] || '', maxlength: key === 'label' ? 80 : 400, onfocus,
     onchange: e => { if ((marks[rowKey(row)]?.[key] || '') !== e.target.value.trim()) setMark(row, { [key]: e.target.value.trim() }); },
     onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } });
   return [field('label', 'Label', 'label'), field('note', 'Note', 'note')];
@@ -503,21 +555,37 @@ function pager(container, list, from, make) {
   let next = from;
   const sentinel = h('div', { class: 'more-rows' });
   const add = () => {
-    const part = list.rows.slice(next, next + PAGE);
+    const start = next, part = list.rows.slice(next, next + PAGE);
     next += part.length;
-    sentinel.before(...part.map(make));
+    sentinel.before(...part.flatMap((r, k) => {
+      const i = start + k, el = make(r), g = groupAt(r);
+      // the last member of a batch closes its box, so a lone feature listed next doesn't read as part of it
+      if (g && groupAt(list.rows[i + 1] ?? -1) !== g) el.classList.add('grp-last');
+      return [groupHead(list, i), el].filter(Boolean);
+    }));
     if (next >= list.rows.length) io.disconnect();
   };
   const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) add(); }, { root: container, rootMargin: '600px' });
   container.append(sentinel);
   return { add, observe: () => io.observe(sentinel), upTo: n => { while (next < Math.min(n, list.rows.length)) add(); } };
 }
+// Related checked features are read together. The first row of a group in the list gets a heading that shows every
+// member's decision, including members the Undecided/Kept/Dropped filter hides, so it's clear which are done.
+const groupAt = r => { const b = state.lens === 'audit' && r >= 0 ? batchOf.get(rowKey(r)) : null; return b && b.length > 1 ? b : null; };
+function groupHead(list, i) {
+  const g = groupAt(list.rows[i]);
+  if (!g || (i > 0 && groupAt(list.rows[i - 1]) === g)) return null;
+  const ds = g.map(k => Core.decisionOf(marks, k)), done = ds.filter(d => d !== 'undecided').length;
+  return h('div', { class: 'gh grp' }, h('span', {}, `${g.length} related`),
+    h('span', { class: 'n' }, done ? `${done} of ${g.length} decided` : 'none decided'),
+    h('span', { class: 'marks' }, g.map((k, j) => h('span', { class: `dm ${ds[j] === 'undecided' ? '' : ds[j]}`, title: `${featureName(t.rowOf.get(k))}: ${ds[j]}`, 'aria-hidden': 'true' }))));
+}
 function railRow(list, r, current) {
   const row = shown(r), d = decisionAt(r), aud = auditFor(row);
   const s = h('span', { class: 's' }, marks[rowKey(row)]?.label ? h('span', { class: 'tag' }, marks[rowKey(row)].label) : null, '…');
-  const el = h('button', { type: 'button', class: `lrow${d === 'dropped' ? ' dropped' : ''}`, 'aria-current': current ? 'true' : null, 'data-row': r,
+  const el = h('button', { type: 'button', class: `lrow${d === 'dropped' ? ' dropped' : ''}${groupAt(r) ? ' in-grp' : ''}`, 'aria-current': current ? 'true' : null, 'data-row': r,
     onclick: () => go({ cur: rowKey(row) }, { replace: true }) },
-    h('span', { class: `dm ${d === 'undecided' ? '' : d}`, 'aria-label': d === 'undecided' ? 'Undecided' : d === 'kept' ? 'Kept' : 'Dropped' }),
+    dot(d),
     h('span', { class: 't' }, `Feature ${t.cols.latent_id[row]}`), h('span', { class: 'm' }, `layer ${t.layer[row]}`), s);
   withExamples(row, ex => { if (ex.length) s.lastChild.replaceWith(ex[0][1]); });
   return el;
@@ -528,37 +596,39 @@ function centreStrips(root) {
     if (c && s.scrollWidth > s.clientWidth) s.scrollLeft = c.offsetLeft - s.offsetLeft - s.clientWidth / 2;
   }
 }
-const wide = () => matchMedia('(min-width: 1500px)').matches;
-function detailFeature(cur, masks) {
-  const audited = !!auditFor(cur);
-  const read = h('div', { class: 'read' }, h('article', { class: audited ? null : 'no-unseen' }, head(cur), strip(cur),
-    audited ? h('div', { class: 'unseen' }, unseenBands(cur, masks, 10, 5)) : null,
-    h('div', { class: 'anchor' },
-      audited ? null : h('p', { class: 'note-line' }, overview.has_audit ? 'This feature was not checked on unseen sentences. Run slopscope audit on this list to add them.' : 'No unseen sentences yet: run slopscope audit to test features on text held back from training.'),
-      trainingBand(cur, masks, audited ? (wide() ? 6 : 3) : 12)),
-    facts(cur)));
-  const dbar = h('div', { class: 'dbar', 'data-main-flow': true }, decideButtons(cur), words(cur),
-    h('div', { class: 'end' }, undoButton(), h('button', { type: 'button', class: 'btn plain skip', onclick: () => move(1) }, 'Skip', kbd('J'))));
-  return [read, dbar];
-}
 function renderDetail(app, list, i, cur, keep) {
   app.className = 'app detail';
   const rail = h('aside', { class: 'rail', 'aria-label': 'Features' });
   const pages = pager(rail, list, 0, r => railRow(list, r, r === list.rows[i]));
   pages.upTo(Math.max(PAGE, i + 1));
-  const main = h('main', { class: 'main' }, ...detailFeature(cur, list.masks));
+  const main = h('main', { class: 'main' });
+  let drawn = null; // the keys of the batch on screen
+  const draw = row => { drawn = batchFor(rowKey(row)); main.replaceChildren(batchView(row, view.list.masks)); };
+  // Within the batch on screen, moving only changes which band is current: the page stays where it is.
+  const focusBand = () => {
+    for (const el of main.querySelectorAll('.fband')) {
+      const on = el.dataset.key === state.cur;
+      if ((el.getAttribute('aria-current') === 'true') === on) continue;
+      if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+      el.querySelector('.band-head').replaceWith(bandHead(t.rowOf.get(el.dataset.key)));
+    }
+    const el = main.querySelector('.fband[aria-current=true]');
+    if (el && main.querySelector('.fband') !== el) el.scrollIntoView({ block: 'nearest' });
+  };
+  draw(cur);
   app.replaceChildren(rail, main);
   pages.observe();
-  centreStrips(app);
   if (keep) rail.scrollTop = keep.rail;
   rail.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
-  if (keep && keep.cur === state.cur) main.querySelector('.read').scrollTop = keep.read;
-  view.scroll = () => ({ rail: rail.scrollTop, read: main.querySelector('.read').scrollTop, cur: state.cur });
+  const read = () => main.querySelector('.read');
+  if (keep && keep.drawn && drawn.join() === keep.drawn.join()) read().scrollTop = keep.read;
+  focusBand();
+  view.scroll = () => ({ rail: rail.scrollTop, read: read().scrollTop, drawn });
   view.swap = (j, row) => {
     pages.upTo(j + 1);
     markCurrent(rail, view.list, j);
-    main.replaceChildren(...detailFeature(row, view.list.masks));
-    centreStrips(main);
+    if (!drawn.includes(rowKey(row))) draw(row);
+    focusBand();
   };
 }
 let panelOpen = true;
@@ -568,7 +638,7 @@ function surveyRow(list, r, current) {
   withExamples(row, ex => lines.replaceChildren(...ex.slice(0, 3).map(([act, text]) =>
     h('li', {}, h('span', { class: 'z' }, two(act)), h('span', { class: 'x' }, text)))));
   const pick = () => { panelOpen = true; go({ cur: rowKey(row) }, { replace: true }); };
-  return h('div', { role: 'button', tabindex: 0, class: `trow${d === 'dropped' ? ' dropped' : ''}`, 'aria-current': current ? 'true' : null, 'data-row': r,
+  return h('div', { role: 'button', tabindex: 0, class: `trow${d === 'dropped' ? ' dropped' : ''}${groupAt(r) ? ' in-grp' : ''}`, 'aria-current': current ? 'true' : null, 'data-row': r,
     onclick: pick, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } } },
     h('div', { class: 'who' }, d === 'undecided' ? null : h('span', { class: `dm ${d}`, 'aria-label': d === 'kept' ? 'Kept' : 'Dropped' }),
       h('span', { class: 't' }, `Feature ${t.cols.latent_id[row]}`), h('span', { class: 'm' }, `layer ${t.layer[row]}`),
@@ -576,9 +646,12 @@ function surveyRow(list, r, current) {
     lines);
 }
 function surveyPanel(app, cur, masks) {
+  // Training examples, then unseen sentences: the same two columns as Detail, stacked, and no numbers.
   return h('aside', { class: 'panel', 'aria-label': featureName(cur) },
     h('div', { class: 'ph' }, h('div', { class: 'row' }, head(cur), h('button', { type: 'button', class: 'btn plain close', onclick: () => { panelOpen = false; app.classList.remove('open'); } }, 'Close')), strip(cur)),
-    h('div', { class: 'body' }, trainingBand(cur, masks, 6), unseenBands(cur, masks, 5, 3), facts(cur)),
+    h('div', { class: 'body' },
+      h('section', { class: 'band' }, h('h3', {}, term('Training examples'), ' ', h('span', {}, 'strongest first')), trainingColumn(cur, masks)),
+      h('section', { class: 'band' }, h('h3', {}, term('Unseen sentences'), ' ', h('span', {}, 'spread across its strong matches')), unseenFor(cur))),
     h('div', { class: 'pf', 'data-main-flow': true }, decideButtons(cur), undoButton()));
 }
 function renderSurvey(app, list, i, cur, keep) {
@@ -612,26 +685,29 @@ function move(step) {
   panelOpen = true;
   go({ cur: rowKey(shown(list.rows[j])) }, { replace: true });
 }
-function decide(decision) {
-  const { list, index, cur } = view || {};
-  if (cur === null || cur === undefined) return;
-  const key = rowKey(cur), prev = marks[key] ? { ...marks[key] } : null;
+// `row` is the feature whose Keep or Drop was pressed; the keys pass the current one. Only deciding the current
+// feature moves on, to the next undecided one, as a labelling tool does. Another band's buttons leave the place alone.
+function decide(decision, row = view?.cur) {
+  const { list, index } = view || {};
+  if (row === null || row === undefined) return;
+  const key = rowKey(row), prev = marks[key] ? { ...marks[key] } : null;
   const next = (prev?.decision || '') === decision ? '' : decision;
-  // pick up a label or note still being typed
-  const label = document.querySelector('.dbar .label'), note = document.querySelector('.dbar .note');
+  // pick up a label or note still being typed in this feature's own fields
+  const box = document.querySelector(`.fband[data-key="${key}"]`);
+  const label = box?.querySelector('.label'), note = box?.querySelector('.note');
   const patch = { decision: next };
   if (label) patch.label = label.value.trim();
   if (note) patch.note = note.value.trim();
-  setMark(cur, patch);
-  undoStack.push({ key, row: cur, prev, next });
+  setMark(row, patch);
+  undoStack.push({ key, row, prev, next });
   if (undoStack.length > 200) undoStack.shift();
-  // Move on to the next undecided feature after this one, as a labelling tool does.
-  let target = cur;
-  if (next) {
-    const after = list.rows.slice(index + 1).find(r => decisionAt(r) === 'undecided');
+  let target = null;
+  if (next && key === state.cur && list) {
+    const at = list.rows.findIndex(r => rowKey(shown(r)) === key);
+    const after = list.rows.slice((at < 0 ? index : at) + 1).find(r => decisionAt(r) === 'undecided');
     if (after !== undefined) target = shown(after);
   }
-  if (target !== cur) go({ cur: rowKey(target) }, { replace: true }); else renderFeatures();
+  if (target !== null && rowKey(target) !== state.cur) go({ cur: rowKey(target) }, { replace: true }); else renderFeatures();
 }
 function undo() {
   const last = undoStack.pop();
@@ -793,7 +869,6 @@ function hideTip() { $('tip').hidden = true; }
       auditByLatent = aud.by_latent;
       probeCount = aud.summary.n_probe_sents ?? 0;
       redpen = aud.summary.redpen || null;
-      redpenScores = aud.redpen_scores || null;
     } catch (_) { overview.has_audit = false; }
   }
   await loadReview();

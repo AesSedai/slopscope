@@ -100,12 +100,17 @@ def test_explorer_build_audit_scores_and_remote_host_header(tmp_path: Path):
     scores = [0.1] * 42
     scores[3] = 0.97
     summary = {"n_probe_sents": 42, "redpen": {"threshold": 0.7, "n_flagged": 7}}
-    audit_path.write_text(json.dumps({"summary": summary, "latents": [latent], "redpen_scores": scores}))
+    evidence = {"by_latent": {"10.0": {"rows": [3]}}, "sentences": {"3": {"text": hit[2]}}}
+    audit_path.write_text(json.dumps({
+        "summary": summary, "latents": [latent], "redpen_scores": scores, "evidence": evidence,
+    }))
     exp_dir = tmp_path / "explorer"
     report = build_explorer(sae_root, exp_dir, audit_path=audit_path)
     assert report["layers"] == [10, 11]
     overview = json.loads((exp_dir / "data" / "overview.json").read_text())
     assert overview["has_audit"] and "review" not in overview  # the server serves review.json live
+    assert overview["has_evidence"]
+    assert json.loads((exp_dir / "data" / "evidence.json").read_text()) == evidence
     assert {"id", "label", "about"} <= set(overview["lenses"][0])
     exported = json.loads((exp_dir / "data" / "audit.json").read_text())
     assert exported["redpen_scores"] == scores and exported["summary"] == summary
@@ -136,6 +141,7 @@ def test_explorer_build_audit_scores_and_remote_host_header(tmp_path: Path):
             assert r.status == 200
             payload = json.loads(r.read().decode("utf-8"))
         assert len(payload["rows"]) == 2
+        assert _call(port, "GET", "/data/evidence.json") == (200, evidence)
         # Without a review file the page is read-only and says so.
         assert _call(port, "GET", "/api/review") == (200, {"review": None, "readonly": True})
         assert _call(port, "PUT", "/api/review", {"latents": []})[0] == 409
@@ -323,6 +329,47 @@ def test_explorer_marks_follow_displayed_latent_across_family_and_layer_views():
         assert.deepEqual(probes, [3, 1, 2, 0]);
         c.sortProbe(probes, 'redpen-low', r);
         assert.deepEqual(probes, [2, 1, 3, 0]);
+    """, str(core)], check=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Explorer JavaScript needs Node")
+def test_explorer_samples_and_paints_evidence():
+    core = Path(__file__).parents[1] / "src/slopscope/explorer/ui/core.js"
+    subprocess.run(["node", "-e", r"""
+        const assert = require("node:assert/strict");
+        const c = require(process.argv[1]);
+        // Highlights are code point offsets: an emoji before the span counts once, and a search mark stays separate.
+        const text = "Oh 😀 the lamp hums softly";
+        const span = { char_start: 9, char_end: 18 };  // "lamp hums"
+        const runs = c.paint(text, span, c.matcher("hums", false));
+        assert.equal(runs.map(([p]) => p).join(""), text);
+        assert.deepEqual(runs.filter(([, f]) => f.emph).map(([p]) => p).join(""), "lamp hums");
+        assert.deepEqual(runs.filter(([, f]) => f.mark).map(([p]) => p), ["hums"]);
+        assert.deepEqual(c.paint(text, null, null), [[text, { mark: false, emph: false }]]);
+
+        // The sample covers the highlighted-word groups in proportion and keeps the odd ones apart.
+        const S = (t, group, hl) => ({ text: t, group, hits: { "7.1": hl === null ? { z: 1.5 } : { z: 2, highlight: hl } } });
+        const at = (t, w) => ({ char_start: t.indexOf(w), char_end: t.indexOf(w) + w.length });  // ASCII: units = code points
+        const lines = [
+          ["The lamp hums.", "g1", "lamp"], ["A lamp glows.", "g2", "lamp"], ["Lamps flicker.", "g3", "Lamps"],
+          ["The lamp dims.", "g4", "lamp"], ["Candles burn.", "g5", "Candles"], ["A candle gutters.", "g6", "candle"],
+          ["The kettle sings.", "g7", "kettle"], ["No words here.", "g8", null],
+        ];
+        const ev = { sentences: {}, by_latent: { "7.1": { rows: [], counterexamples: [] } } };
+        lines.forEach(([t, g, w], i) => { ev.sentences[i] = S(t, g, w ? at(t, w) : null); ev.by_latent["7.1"].rows.push(i); });
+        const groups = c.wordGroups(ev, "7.1", ev.by_latent["7.1"].rows);
+        assert.deepEqual(groups.groups.map(x => [x.word, x.forms, x.rows.length]), [["lamp", ["lamp", "lamps"], 4], ["candl", ["candles", "candle"], 2]]);
+        assert.deepEqual(groups.rest, [6]);
+        assert.deepEqual(groups.none, [7]);
+        const sm = c.sample(ev, "7.1", 3);
+        assert.equal(sm.total, 8);
+        assert.deepEqual(sm.shown.map(r => ev.sentences[r].text), ["The lamp hums.", "A lamp glows.", "Candles burn."]);  // 4:2 gets 2:1
+        assert.deepEqual(sm.odd, [6, 7]);
+        // Matches whose highlights share no word go to the odd ones first; nothing is padded or invented.
+        const lone = { sentences: { 0: S("One.", "a", { char_start: 0, char_end: 3 }) }, by_latent: { "7.1": { rows: [0] } } };
+        assert.deepEqual(c.sample(lone, "7.1"), { shown: [], odd: [0], total: 1, rows: [0] });
+        assert.deepEqual(c.sample({ sentences: {}, by_latent: {} }, "7.1"), { shown: [], odd: [], total: 0, rows: [] });
+        assert.deepEqual(["drops", "dropping", "dropped", "glanced", "candles", "her"].map(c.foldWord), ["drop", "drop", "drop", "glanc", "candl", "her"]);
     """, str(core)], check=True)
 
 

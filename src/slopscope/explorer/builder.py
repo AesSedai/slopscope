@@ -234,12 +234,14 @@ def build_explorer(
 
     tag_list = [{"src": src, "source": source, "stratum": stratum} for src, source, stratum in tags.values()]
     has_audit = audit_path is not None and audit_path.is_file()
+    audit_doc = json.loads(audit_path.read_text(encoding="utf-8")) if has_audit else {}
     sizes: dict[str, int] = {}
     sizes["data/overview.json"] = _write_json(
         data_dir / "overview.json",
         {
             "build_id": str(time.time_ns()),
             "has_audit": has_audit,
+            "has_evidence": "evidence" in audit_doc,
             "lenses": [
                 {"id": key, "label": lens.label, "about": lens.about, "metric": lens.metric}
                 for key, lens in LENSES.items()
@@ -284,7 +286,8 @@ def build_explorer(
     if has_audit:
         from slopscope.audit.purity import AUDIT_QUESTIONS
 
-        audit_doc = json.loads(audit_path.read_text(encoding="utf-8"))
+        if "evidence" in audit_doc:
+            sizes["data/evidence.json"] = _write_json(data_dir / "evidence.json", audit_doc["evidence"])
         audit_map = {
             f"{int(it['layer'])}.{int(it['latent_id'])}": {
                 "judge_error": bool(it.get("judge_error")),

@@ -107,6 +107,129 @@
     return out;
   }
 
+  // ---------- sentences: feature emphasis and search marks ----------
+  // Highlight offsets are Unicode code points into the original text (docs/review-evidence.md); JavaScript strings
+  // index UTF-16 units. unitsAt maps code point offsets to unit offsets so a character outside the BMP counts once.
+  function unitsAt(text, points) {
+    const out = points.map(() => text.length);
+    let cp = 0, unit = 0;
+    const order = points.map((p, i) => [p, i]).sort((a, b) => a[0] - b[0]);
+    let k = 0;
+    for (const ch of text) {
+      while (k < order.length && order[k][0] <= cp) out[order[k++][1]] = unit;
+      cp++; unit += ch.length;
+    }
+    return out;
+  }
+
+  // Split text into runs [part, { mark, emph }]: `emph` is one feature's highlight ({char_start, char_end}) or null,
+  // `re` a search matcher or null. The two never merge: a run can be emphasised, marked, both or neither.
+  function paint(text, emph, re) {
+    const cuts = new Set([0, text.length]);
+    let span = null;
+    if (emph && Number.isInteger(emph.char_start) && Number.isInteger(emph.char_end) && emph.char_end > emph.char_start) {
+      const [a, b] = unitsAt(text, [emph.char_start, emph.char_end]);
+      if (b > a) { span = [a, b]; cuts.add(a); cuts.add(b); }
+    }
+    const marks = [];
+    let at = 0;
+    for (const [part, hit] of segments(text, re)) {
+      if (hit) { marks.push([at, at + part.length]); cuts.add(at); cuts.add(at + part.length); }
+      at += part.length;
+    }
+    const edges = [...cuts].sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const [a, b] = [edges[i], edges[i + 1]];
+      const mark = marks.some(([x, y]) => a >= x && b <= y);
+      const em = !!span && a >= span[0] && b <= span[1];
+      const prev = out[out.length - 1];
+      if (prev && prev[1].mark === mark && prev[1].emph === em) prev[0] += text.slice(a, b);
+      else out.push([text.slice(a, b), { mark, emph: em }]);
+    }
+    return out.length ? out : [[text, { mark: false, emph: false }]];
+  }
+
+  // ---------- evidence (docs/review-evidence.md) ----------
+  const spanOf = (ev, row, key) => ev.sentences[row]?.hits?.[key]?.highlight || null;
+
+  // ---------- strong matches grouped by the words their highlights land on ----------
+  // English inflections are a closed set, so folding them is complete: "drops", "dropping" and "dropped" all become
+  // "drop". A final silent e is dropped too, because -es, -ed and -ing swallow it: "candle", "candles", "smiled" and
+  // "smiling" must meet. No word list is involved; a pronoun or an article can lead a group, and its sentences show why.
+  const INFLECTIONS = ["'s", 'ing', 'ed', 'es', 's'];
+  function foldWord(word) {
+    let w = word.toLowerCase().replace(/\u2019/g, "'");
+    for (const suffix of INFLECTIONS) {
+      if (w.endsWith(suffix) && w.length - suffix.length >= 3) {
+        w = w.slice(0, -suffix.length);
+        if (w.length > 3 && w[w.length - 1] === w[w.length - 2] && !'aeiouls'.includes(w[w.length - 1])) w = w.slice(0, -1);
+        break;
+      }
+    }
+    if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1);
+    return w;
+  }
+  // The same words as the Python highlighter (attribution.WORD): letters and digits, joined by ' or -.
+  const WORDS = /[\p{L}\p{M}\p{N}]+(?:['\u2019-][\p{L}\p{M}\p{N}]+)*/gu;
+  function highlightWords(ev, row, key) {
+    const s = ev.sentences[row], span = spanOf(ev, row, key);
+    if (!s || !span) return null;
+    return Array.from(s.text).slice(span.char_start, span.char_end).join('').match(WORDS) || [];
+  }
+  // Greedy: the folded word found in the most ungrouped highlights makes a group, until no word is shared by two.
+  // Every row lands in exactly one place: a group, `rest` (its highlight shares no word) or `none` (no highlight).
+  // Rows keep their given order inside each group (strongest first for evidence rows).
+  function wordGroups(ev, key, rows) {
+    const words = new Map(), none = [];
+    for (const r of rows) {
+      const ws = highlightWords(ev, r, key);
+      if (ws === null) none.push(r); else words.set(r, ws);
+    }
+    const folded = new Map([...words].map(([r, ws]) => [r, new Set(ws.map(foldWord))]));
+    let left = rows.filter(r => words.has(r));
+    const groups = [];
+    while (left.length) {
+      const count = new Map();
+      for (const r of left) for (const f of folded.get(r)) count.set(f, (count.get(f) || 0) + 1);
+      let best = null, n = 0;
+      for (const [f, c] of count) if (c > n) { best = f; n = c; }
+      if (n < 2) break;
+      const members = left.filter(r => folded.get(r).has(best));
+      const forms = new Map();
+      for (const r of members) for (const w of words.get(r)) {
+        if (foldWord(w) === best) forms.set(w.toLowerCase(), (forms.get(w.toLowerCase()) || 0) + 1);
+      }
+      groups.push({ word: best, forms: [...forms].sort((a, b) => b[1] - a[1]).map(([w]) => w), rows: members });
+      left = left.filter(r => !folded.get(r).has(best));
+    }
+    return { groups, rest: left, none };
+  }
+
+  // Unseen sentences that cover a feature's strong matches in proportion. Seats go to its highlighted-word groups by
+  // largest share (D'Hondt), strongest first inside each, a new source group where possible. `odd` holds up to two
+  // matches least like the rest: highlights that share no word, matches with no highlight, then the audit's
+  // counterexamples. Nothing is invented: a feature with few matches shows few.
+  function sample(ev, key, n = 4, nOdd = 2) {
+    const f = ev.by_latent[key];
+    const rows = (f?.rows || []).filter(r => ev.sentences[r]?.hits?.[key]);
+    const g = wordGroups(ev, key, rows);
+    const pools = g.groups.map(x => x.rows), taken = pools.map(() => 0), shown = [], used = new Set();
+    while (shown.length < n) {
+      let best = -1, q = -1;
+      pools.forEach((p, i) => { const v = p.length / (taken[i] + 1); if (taken[i] < p.length && v > q) { q = v; best = i; } });
+      if (best < 0) break;
+      const fresh = pools[best].filter(r => !shown.includes(r));
+      const pick = fresh.find(r => !used.has(ev.sentences[r].group)) ?? fresh[0];
+      shown.push(pick); used.add(ev.sentences[pick].group); taken[best]++;
+    }
+    const counter = (f?.counterexamples || []).filter(r => ev.sentences[r]?.hits?.[key]);
+    const odd = [...new Set([...g.rest, ...g.none, ...counter])].filter(r => !shown.includes(r)).slice(0, nOdd);
+    // With no shared words at all, fill from the strongest so the column is never empty while matches exist.
+    for (const r of rows) { if (shown.length >= n) break; if (!shown.includes(r) && !odd.includes(r)) shown.push(r); }
+    return { shown, odd, total: rows.length, rows };
+  }
+
   // ---------- decisions ----------
   // marks: { "layer.latent_id": { layer, latent_id, decision: 'kept'|'dropped'|'', label, note, family_id, metrics, updated_at } }
   const markKey = m => `${m.layer}.${m.latent_id}`;
@@ -239,7 +362,7 @@
 
   return {
     SORTS, PROBE_SORTS, DECISIONS, VIEWS, sortProbe, NO_FILTERS, select, groupFamilies, indexTable,
-    matcher, segments, markKey, decisionOf, marked, putMark, counts,
+    matcher, segments, paint, foldWord, wordGroups, sample, markKey, decisionOf, marked, putMark, counts,
     exportReview, importReview, START, toHash, fromHash, ticks, same,
   };
 });

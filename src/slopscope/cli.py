@@ -336,6 +336,35 @@ def _cmd_audit(args: argparse.Namespace) -> None:
     else:
         probe_act_dir, probe_groups = _default_probe(layout, manifest)
 
+    highlight = None
+    gpus = _parse_int_list(args.gpus)
+    if gpus:
+        from functools import partial
+
+        from slopscope.audit.highlights import add_highlights
+
+        if probe_act_dir.resolve() == layout.activations_dir.resolve():
+            source = "target"
+        elif probe_act_dir.resolve() == layout.probe_dir.resolve():
+            source = "probe"
+        else:
+            raise ValueError("For external activation directories, omit --gpus or supply the probe JSONL.")
+        jobs = layout.compiled_dir / source / "compiled_jobs.jsonl"
+        if not jobs.is_file():
+            raise FileNotFoundError(f"Highlights need {jobs}. Omit --gpus for an activation-only audit.")
+        capture = json.loads((probe_act_dir / "manifest.json").read_text(encoding="utf-8"))
+        highlight = partial(
+            add_highlights,
+            mode_dir=layout.resolve_sae_mode_dir(),
+            jobs_path=jobs,
+            model=args.model or capture.get("model_id") or manifest["model_id"],
+            dtype=args.dtype,
+            trust_remote_code=args.trust_remote_code,
+            gpus=gpus,
+            window_size=args.max_tokens if args.allow_lossy_windowing else None,
+            log_dir=run_dir / "logs" / "highlights",
+        )
+
     result = audit_candidate_latents(
         candidates=[{"layer": layer, "latent_id": lid} for layer, lid in selected],
         lens=args.lens,
@@ -349,6 +378,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
         min_hi_hits=args.min_hi_hits,
         workers=args.workers,
         layer_chunk_size=args.layer_chunk_size,
+        highlight=highlight,
     )
     external_probe = None if probe_groups else str(probe_act_dir.resolve())
     record_stage(run_dir, "audit", {**result["summary"], "probe_act_dir": external_probe})
@@ -534,9 +564,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--min-hi-hits", type=int, default=4,
                         help="Strong hits required to send a feature to the judge (default 4).")
     p_aud.add_argument("--workers", type=int, default=16, help="Concurrent judge requests (default 16).")
-    probe = p_aud.add_argument_group("Capture for a separate --probe JSONL")
+    probe = p_aud.add_argument_group("Token highlights and separate probe capture")
     probe.add_argument("--model", help="Override the model path saved in the run.")
-    probe.add_argument("--gpus", help="GPU IDs for capturing a separate --probe JSONL file.")
+    probe.add_argument("--gpus", help="GPU IDs for token highlights and optional --probe JSONL capture.")
     _add_capture_args(probe)
     p_aud.add_argument("--layer-chunk-size", type=int, default=4, help="Layers loaded together (default 4).")
     p_aud.set_defaults(func=_cmd_audit)

@@ -43,7 +43,7 @@
       <select class="sel" id="list" aria-label="List"></select>
       <div class="seg" id="decision" role="group" aria-label="Show"></div>
       <div class="find"><span aria-hidden="true">⌕</span>
-        <input type="search" id="q" placeholder="Search sentences and groups" aria-label="Search sentences and groups" autocomplete="off" spellcheck="false">
+        <input type="search" id="q" placeholder="Search training examples and groups" aria-label="Search training examples and groups" autocomplete="off" spellcheck="false">
         <button type="button" class="ib" id="re" aria-pressed="false" aria-label="Use a regular expression" title="Use a regular expression">.*</button>
       </div>
       <div class="pop-wrap">
@@ -64,8 +64,8 @@
   <div class="help-body">
     <h3>Keys</h3>
     <dl class="keys">
-      <div><dt><span class="kbd">A</span></dt><dd>Keep the feature, or undo Keep</dd></div>
-      <div><dt><span class="kbd">X</span></dt><dd>Drop the feature, or undo Drop</dd></div>
+      <div><dt><span class="kbd">A</span></dt><dd>Keep the current feature, or undo Keep</dd></div>
+      <div><dt><span class="kbd">X</span></dt><dd>Drop the current feature, or undo Drop</dd></div>
       <div><dt><span class="kbd">U</span></dt><dd>Undo the last decision</dd></div>
       <div><dt><span class="kbd">J</span> <span class="kbd">K</span></dt><dd>Next and previous feature</dd></div>
       <div><dt><span class="kbd">V</span></dt><dd>Switch between Survey and Detail</dd></div>
@@ -83,7 +83,8 @@
       <div id="g-strength"><dt>Strength</dt><dd>How strongly a sentence activates the feature, scaled so that 1 is a strong match. Technical name: z.</dd></div>
       <div id="g-unseen-sentences"><dt>Unseen sentences</dt><dd>Sentences from groups held back from training, used as a test. Technical name: held-out probe.</dd></div>
       <div id="g-strong-matches"><dt>Strong matches</dt><dd>Unseen sentences with a strength of 1 or more.</dd></div>
-      <div id="g-weaker-matches"><dt>Weaker matches</dt><dd>Unseen sentences with a strength from 0.25 to 1. A feature that fires on unrelated things usually shows it here.</dd></div>
+      <div id="g-highlight"><dt>Highlight</dt><dd>The words in an unseen sentence whose removal lowers this feature's strength the most, found by leaving each word out in turn. Treat it as a reading aid: it can land on a pronoun or miss the context that mattered. Training examples have no highlight, because measuring one means running the model on those chats again.</dd></div>
+      <div id="g-related-features"><dt>Related features</dt><dd>Checked features that are strong matches for many of the same unseen sentences, directly or through each other. Detail shows them together, one band each, so similar features are decided while they are fresh. Each still gets its own Keep or Drop, and keeping several means all of them count when scoring. Technical name: connected pairs.</dd></div>
       <div id="g-training-examples"><dt>Training examples</dt><dd>The strongest sentences from the text the SAE was trained on. They show what the feature is about, but they are the cleanest cases by construction.</dd></div>
       <div id="g-checked-features"><dt>Checked features</dt><dd>Features the audit tested on unseen sentences (<code>slopscope audit</code>).</dd></div>
       <div id="g-10th-best-strength"><dt>10th-best strength</dt><dd>The activation of its 10th-strongest training example. Technical name: act10.</dd></div>
@@ -92,8 +93,6 @@
       <div id="g-more-common-than-in-reference"><dt>More common than in reference</dt><dd>How many times more often it fires in your text than in the reference corpus. 1× means equally often. Technical name: enrichment.</dd></div>
       <div id="g-in-dialogue"><dt>In dialogue</dt><dd>The share of its sentences that are quoted speech.</dd></div>
       <div id="g-where-in-a-reply"><dt>Where in a reply</dt><dd>0 means the first sentence of a reply, 1 the last.</dd></div>
-      <div id="g-later-in-a-chat"><dt>Later in a chat</dt><dd>How much more it fires in later turns than in earlier ones. Technical name: turn delta (T±Δ).</dd></div>
-      <div id="g-judge-estimates"><dt>Judge estimates</dt><dd>An LLM's answers to four questions about the sentences, from <code>slopscope audit</code> with a judge. They are model opinion, not measurements.</dd></div>
       <div id="g-redpen"><dt>RedPen score</dt><dd><a href="https://huggingface.co/dempfi/redpen-slop-11m" target="_blank" rel="noreferrer">RedPen Slop 11M by dempfi</a> (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a>) scores each sentence from 0 to 1. Scores of 0.70 or more are flagged. "Agrees with strength" is the correlation between its scores and this feature's strength across all unseen sentences.</dd></div>
       <div id="g-chat-format-tokens"><dt>Chat-format tokens</dt><dd>Features that fire mostly on the markers between turns or around thinking, not on the writing. Hidden unless you show them. Technical name: boundary artifacts.</dd></div>
     </dl>

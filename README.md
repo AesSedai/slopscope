@@ -163,11 +163,22 @@ SlopScope saves one sentence mean per selected layer. Discovery uses the tokeniz
 
 ## 2. Check features on held-out replies
 
-Run a local audit using the saved holdout. This needs no model server or additional Gemma capture. Explorer and the judge see the same sample. Each band draws from distinct groups before repeating any group. Explorer shows how many groups contributed to the sample and how many had hits overall.
+Run a local audit using the saved holdout. The default audit uses sentence averages already on disk. It needs no model server. Explorer and the judge see the same sample. Each band draws from distinct groups before repeating any group.
 
 ```bash
 slopscope audit runs/gemma4 --lens strong
 ```
+
+Each audit also records related features, examples they share, examples only one feature catches, and strong hits with unusual wording. These comparisons leave family IDs and selections alone.
+
+**Optional word highlights.** Add `--gpus` to your audit command to replay just the probe chats with strong hits. SlopScope needs the model and the compiled chats because saved sentence averages omit individual token states. This leaves capture shards and trained SAEs untouched. If capture used lossy windows, repeat `--allow-lossy-windowing` and the original `--max-tokens`.
+
+```bash
+slopscope audit runs/gemma4 --lens strong --gpus 0-7
+slopscope review runs/gemma4 --build-only
+```
+
+Review exports these examples and highlights in `review/data/evidence.json`. Explorer's Detail view uses them to show related features together, with highlighted unseen sentences beside each feature's training examples. This file contains the full text of every probe sentence with a strong hit. Keep it private if the corpus is private.
 
 **Optional RedPen comparison.** Point `--redpen` at a local copy of [RedPen Slop 11M by dempfi](https://huggingface.co/dempfi/redpen-slop-11m). The model is licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) for noncommercial use with attribution. For commercial use, [contact the author](https://huggingface.co/dempfi/redpen-slop-11m/discussions). SlopScope loads the English classifier locally without modifying its weights.
 
@@ -247,6 +258,8 @@ slopscope score runs/gemma4 --input new-chats.jsonl --out runs/gemma4/scored.jso
 ```
 
 Each output row contains the original chat plus `slopscope` metrics. The CLI prints a summary and saves it as `runs/gemma4/scored.summary.json`. Use `--limit 10` for a quick check.
+
+For each strong hit, batch and HTTP scoring look for a compact phrase during the same model pass. See `hit_details[].highlights[]` for the sentence text, feature ID and offsets: zero-based Unicode code points into that text, end exclusive. A highlight suggests where to look. It cannot predict what will happen if you edit or mask those words.
 
 | Metric | Meaning |
 | --- | --- |

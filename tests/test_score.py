@@ -151,6 +151,11 @@ def test_http_scorer_and_streaming_batch_scorer_exact_parity(tmp_path: Path):
     assert http_scores[0]["filtered"]["hits"] < http_scores[0]["full"]["hits"]
     assert http_scores[0]["full"]["strong_hit_sentence_fraction"] == 1.0
     assert http_scores[0]["filtered"]["strong_hit_sentence_fraction"] == 0.0
+    assert http_scores[0]["filtered"]["hit_details"] == []
+    assert http_scores[0]["full"]["hit_details"][0]["highlights"] == [{
+        "layer": 0, "latent_id": 4, "sentence": 0, "text": "One two three.",
+        "char_start": 4, "char_end": 7, "token_start": 1, "token_end": 2,
+    }]
     assert http_scores[1]["n_sents"] == 0 and http_scores[1]["excluded_short"] is True
     assert http_scores[1]["full"]["strong_hit_sentence_fraction"] == 0.0
 

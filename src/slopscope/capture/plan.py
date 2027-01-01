@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from array import array
 from dataclasses import dataclass, field
-from typing import Any
+from operator import attrgetter
+from typing import Any, TypeVar
 
 from slopscope.models import render_chat_tokens
 from slopscope.progress import chat_progress
+
+T = TypeVar("T")
 
 
 @dataclass
@@ -175,12 +178,12 @@ def plan_capture(jobs, completed, tokenizer, *, max_tokens, allow_lossy_windowin
     return plan, len(groups)
 
 
-def schedule(groups: list[PromptGroup], n_workers: int) -> list[list[PromptGroup]]:
-    """Place the largest remaining prompt on the worker with the least assigned work."""
+def schedule(groups: list[T], n_workers: int, *, cost=attrgetter("cost")) -> list[list[T]]:
+    """Place the largest remaining job on the worker with the least assigned work."""
     buckets = [[] for _ in range(min(n_workers, len(groups)))]
     loads = [0] * len(buckets)
-    for group in sorted(groups, key=lambda g: g.cost, reverse=True):
+    for group in sorted(groups, key=cost, reverse=True):
         i = loads.index(min(loads))
         buckets[i].append(group)
-        loads[i] += max(1, group.cost)
+        loads[i] += max(1, cost(group))
     return buckets
