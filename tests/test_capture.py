@@ -122,6 +122,28 @@ def test_only_content_supplies_sentences():
     assert all("separate" not in s["text"] for s in reply["sentences"])
 
 
+def test_template_escaping_after_last_sentence_preserves_spans():
+    class EscapingTokenizer:
+        chat_template = "escape"
+
+        def apply_chat_template(self, messages, **kwargs):
+            return self.encode(messages[-1]["content"].replace("<|", "< |"))
+
+        def encode(self, text, **kwargs):
+            return list(map(ord, text))
+
+        def decode(self, ids, **kwargs):
+            return "".join(map(chr, ids))
+
+    tokenizer = EscapingTokenizer()
+    reply = "The rain stopped. I stepped outside."
+    record = {"id": "escaped", "messages": [{"role": "assistant", "content": reply + "\n<|end|>"}]}
+    result = resolve_record_spans(record, tokenizer)
+    assert [tokenizer.decode(result.input_ids[a:b]) for a, b in result.exact_spans] == [
+        "The rain stopped.", "I stepped outside."
+    ]
+
+
 def test_transformers_v5_batch_encoding_and_strict_template_failure():
     class _FakeBatchEncoding(UserDict):
         pass
